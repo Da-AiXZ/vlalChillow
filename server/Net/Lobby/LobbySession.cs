@@ -466,8 +466,15 @@ public sealed class LobbySession
         };
 
     /// <summary>Лимит в снимке: 2.1 показывает 5, 2.07 — серверный (провод 2.07 не меняется).</summary>
-    private static byte SnapshotMaxMembers(bool for21) =>
-        MaxMembersOverride > 0 ? MaxMembersOverride : for21 ? Lobby21.SnapshotMaxMembers : DedicatedMaxMembers;
+    private static byte SnapshotMaxMembers(bool for21)
+    {
+        if (!for21)
+            return MaxMembersOverride > 0 ? MaxMembersOverride : DedicatedMaxMembers;
+        // 2.1-клиент ломает интерфейс на большом составе, поэтому в его снимке — 5.
+        // Серверный лимит (server.maxMembers) при этом не меняется.
+        var inner = MaxMembersOverride > 0 ? MaxMembersOverride : DedicatedMaxMembers;
+        return Math.Min(Lobby21.SnapshotMaxMembers, inner);
+    }
 
     /// <summary>
     /// Чужой чат в лобби подписывается автором Server с префиксом ника: раз в росписи

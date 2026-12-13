@@ -461,6 +461,11 @@ public sealed partial class GameMatchHost
                 levelId = ReadRoomLevelId(room) ?? _matchSelectedLevel;
                 // The client resolves the match by its wire id (duel → «RankedDuel»);
                 // an unknown id kills the 2.07 client right after this response.
+                // 2.1 ищет карту путём каталога (map/Sandstone_2v2) и падает на
+                // 2.07-имени «Sandstone 2x2». Перевод только для 2.1-пира; клиент,
+                // уже отдавший путь, не трогаем.
+                if (Client21Registry.Is21(st.RosterName) && levelId is { Length: > 0 })
+                    levelId = Lobby21.LevelTo21(levelId);
                 MatchModeIds.ApplyRoomIdentity(room.ActorProps, modeId, levelId);
                 modeId = MatchModeIds.ToWire(modeId);
             }

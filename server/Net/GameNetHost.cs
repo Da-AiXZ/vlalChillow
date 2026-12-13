@@ -769,6 +769,9 @@ public sealed partial class GameNetHost : IDisposable
             return;
         }
 
+        // Версия клиента нужна матч-каналу: 2.1 ищет карту путём map/…, 2.07 — именем.
+        Client21Registry.Set(result.Player!.Name, LobbyAuth.IsClient21(req.VersionHash));
+
         Console.WriteLine(
             $"[lobby] join OK → {result.Player!.Name} id={result.Player.ServerMemberId} " +
             $"serverId=#{result.Player.PublicId}" +
