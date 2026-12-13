@@ -145,7 +145,7 @@ public sealed class LobbySession
         get { lock (_gate) return _order.Count(p => p.Joined); }
     }
 
-    public IReadOnlyList<(string Key, LobbyVariant Value)> BuildLobbyProps()
+    public IReadOnlyList<(string Key, LobbyVariant Value)> BuildLobbyProps(bool for21 = false)
     {
         lock (_gate)
         {
@@ -155,7 +155,8 @@ public sealed class LobbySession
                 // The client resolves the mode by its wire id (duel → «RankedDuel»),
                 // so the catalog id never goes out as-is.
                 (LobbyPropKeys.GameModeId, LobbyVariant.FromString(MatchModeIds.ToWire(_gameModeId))),
-                (LobbyPropKeys.SelectedLevels, LobbyVariant.FromStrings(_selectedLevels)),
+                (LobbyPropKeys.SelectedLevels, LobbyVariant.FromStrings(
+                    for21 ? Lobby21.LevelsTo21(_selectedLevels) : _selectedLevels)),
             };
         }
     }
@@ -301,7 +302,8 @@ public sealed class LobbySession
             // проверена на теневом входе забаненного (Server + я).
             // PublicId не выставляем: аккаунт создаёт GameNetHost после успешного
             // JoinResponse — у сессии нет доступа к реестру аккаунтов.
-            var visible = BuildHiddenLobbyRoster();
+            var for21 = LobbyAuth.IsClient21(req.VersionHash);
+            var visible = BuildHiddenLobbyRoster(for21);
 
             string? hostIp = null;
             ushort hostPort = 0;
@@ -316,9 +318,9 @@ public sealed class LobbySession
             var response = LobbyCodec.BuildJoinSuccess(
                 selfMemberId: WireSelfMemberId,
                 lobbyName: _lobbyName,
-                maxMembers: MaxMembersOverride > 0 ? MaxMembersOverride : DedicatedMaxMembers,
+                maxMembers: SnapshotMaxMembers(LobbyAuth.IsClient21(req.VersionHash)),
                 members: visible,
-                lobbyProps: BuildLobbyProps(),
+                lobbyProps: BuildLobbyProps(for21),
                 hostingIp: hostIp,
                 hostingPort: hostPort);
 
@@ -364,9 +366,9 @@ public sealed class LobbySession
             var response = LobbyCodec.BuildJoinSuccess(
                 selfMemberId: WireSelfMemberId,
                 lobbyName: _lobbyName,
-                maxMembers: MaxMembersOverride > 0 ? MaxMembersOverride : DedicatedMaxMembers,
-                members: BuildHiddenLobbyRoster(),
-                lobbyProps: BuildLobbyProps(),
+                maxMembers: SnapshotMaxMembers(LobbyAuth.IsClient21(req.VersionHash)),
+                members: BuildHiddenLobbyRoster(LobbyAuth.IsClient21(req.VersionHash)),
+                lobbyProps: BuildLobbyProps(LobbyAuth.IsClient21(req.VersionHash)),
                 hostingIp: null,
                 hostingPort: 0);
 
@@ -446,11 +448,26 @@ public sealed class LobbySession
     /// клиент не переваривает больше ~10 подключённых игроков в лобби. Чистая
     /// функция, без сокетов: покрыта тестом и переиспользуется теневым входом.
     /// </summary>
-    public static IReadOnlyList<LobbyMember> BuildHiddenLobbyRoster() =>
+    public static IReadOnlyList<LobbyMember> BuildHiddenLobbyRoster(bool for21 = false) =>
         new List<LobbyMember>
         {
-            new() { Id = ServerMemberId, Name = ServerPlayerName, Avatar = null },
+            for21
+                ? new LobbyMember
+                {
+                    Id = ServerMemberId,
+                    Name = Lobby21.ServerDisplayName,
+                    Avatar = Lobby21.ServerAvatar,
+                    Props = new List<(string Key, LobbyVariant Value)>
+                    {
+                        ("character_loadout", LobbyVariant.FromString(Lobby21.RandomAgentLoadout())),
+                    },
+                }
+                : new LobbyMember { Id = ServerMemberId, Name = ServerPlayerName, Avatar = null },
         };
+
+    /// <summary>Лимит в снимке: 2.1 показывает 5, 2.07 — серверный (провод 2.07 не меняется).</summary>
+    private static byte SnapshotMaxMembers(bool for21) =>
+        MaxMembersOverride > 0 ? MaxMembersOverride : for21 ? Lobby21.SnapshotMaxMembers : DedicatedMaxMembers;
 
     /// <summary>
     /// Чужой чат в лобби подписывается автором Server с префиксом ника: раз в росписи

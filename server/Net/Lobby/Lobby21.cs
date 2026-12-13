@@ -1,0 +1,100 @@
+using System.Text;
+
+namespace StandChillow.LanServer.Net.Lobby;
+
+/// <summary>
+/// Всё, что отличается у клиента 2.1 (Alpha 2) от встроенного 2.07.
+/// Каждое значение снято с живого клиента (op6 character_loadout, op7 selected_game_mode),
+/// а не придумано: 2.07-путь этими методами не пользуется вообще.
+/// </summary>
+public static class Lobby21
+{
+    /// <summary>Ник серверного слота в лобби для 2.1-клиента.</summary>
+    public const string ServerDisplayName = "byvlal";
+
+    /// <summary>Лимит, который клиент 2.1 показывает в лобби (серверный лимит не трогаем).</summary>
+    public const byte SnapshotMaxMembers = 5;
+
+    /// <summary>Аватар серверного слота — байты из живого JoinLobbyRequest (embedded resource).</summary>
+    public static byte[]? ServerAvatar { get; } = LoadAvatar();
+
+    private static byte[]? LoadAvatar()
+    {
+        try
+        {
+            var asm = typeof(Lobby21).Assembly;
+            using var stream = asm.GetManifestResourceStream("server_avatar.jpg");
+            if (stream is null) return null;
+            var buffer = new byte[stream.Length];
+            var read = 0;
+            while (read < buffer.Length)
+            {
+                var n = stream.Read(buffer, read, buffer.Length - read);
+                if (n <= 0) break;
+                read += n;
+            }
+            return read == buffer.Length ? buffer : buffer.AsSpan(0, read).ToArray();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Агенты Т: dkqi=1, dkqk=44 (сняты с op6 живого клиента).</summary>
+    private static readonly string[] AgentsT =
+    {
+        "AgentTGeneric", "inventory/10005", "inventory/10006", "inventory/10008",
+        "inventory/10002", "inventory/10010", "inventory/10012", "inventory/10013",
+    };
+
+    /// <summary>Агенты КТ: dkqi=2, dkqk=43.</summary>
+    private static readonly string[] AgentsCt =
+    {
+        "AgentCTGeneric", "inventory/10001", "inventory/10003", "inventory/10004",
+        "inventory/10007", "inventory/10009", "inventory/10011",
+    };
+
+    /// <summary>
+    /// Случайный агент для серверного слота: на каждый вход новый, сторона (Т/КТ) тоже
+    /// случайная — «хоть кт, хоть т».
+    /// </summary>
+    public static string RandomAgentLoadout()
+    {
+        var isT = Random.Shared.Next(2) == 0;
+        var pool = isT ? AgentsT : AgentsCt;
+        var prefab = pool[Random.Shared.Next(pool.Length)];
+        var inventoryId = prefab.StartsWith("inventory/", StringComparison.Ordinal)
+            && int.TryParse(prefab.AsSpan("inventory/".Length), out var id)
+                ? id
+                : (int?)null;
+
+        var sb = new StringBuilder(160);
+        sb.Append("{\"dkqi\":").Append(isT ? 1 : 2)
+          .Append(",\"dkqj\":\"").Append(prefab)
+          .Append("\",\"dkqk\":").Append(isT ? 44 : 43)
+          .Append(",\"dkql\":").Append(inventoryId?.ToString() ?? "null");
+        for (var i = 0; i < 8; i++)
+            sb.Append(",\"dkq").Append((char)('m' + i)).Append("\":null");
+        sb.Append('}');
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// Карта 2.07 → путь уровня 2.1: 2.1 ищет уровни в каталоге как <c>map/&lt;Name&gt;</c>,
+    /// снято с живого клиента: <c>map/Sandstone_2v2</c>, <c>map/Sandyards</c>, <c>map/Prison_2v2</c>.
+    /// </summary>
+    public static string LevelTo21(string level)
+    {
+        if (string.IsNullOrWhiteSpace(level)) return level;
+        if (level.StartsWith("map/", StringComparison.Ordinal)) return level;
+
+        var name = level.Replace(" 2x2 Alt", " 2v2 Alt", StringComparison.Ordinal)
+                        .Replace(" 2x2", " 2v2", StringComparison.Ordinal)
+                        .Replace(' ', '_');
+        return "map/" + name;
+    }
+
+    public static IReadOnlyList<string> LevelsTo21(IEnumerable<string> levels) =>
+        levels.Select(LevelTo21).ToList();
+}

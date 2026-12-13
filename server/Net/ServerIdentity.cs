@@ -27,6 +27,9 @@ public static class ServerIdentity
     /// <summary>Ник сервера («Server», см. <see cref="LobbySession.ServerPlayerName"/>).</summary>
     public const string Nick = LobbySession.ServerPlayerName;
 
+    /// <summary>Второй зарезервированный ник — серверный слот в лобби 2.1 (<see cref="Lobby21.ServerDisplayName"/>).</summary>
+    public static readonly string[] ReservedNicks = { Nick, Lobby21.ServerDisplayName };
+
     /// <summary>
     /// Id сервера — захардкоженная строка, а не число: это не «ещё один игрок в нумерации»,
     /// а отдельная сущность выше админов. Именно это значение уходит в actor-свойство
@@ -41,8 +44,10 @@ public static class ServerIdentity
     public static bool IsServerNick(string? nick)
     {
         var normalized = ServerConfig.NormalizeNick(nick);
-        return normalized.Length > 0
-            && string.Equals(normalized, Nick, StringComparison.OrdinalIgnoreCase);
+        if (normalized.Length == 0) return false;
+        foreach (var reserved in ReservedNicks)
+            if (string.Equals(normalized, reserved, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     /// <summary>

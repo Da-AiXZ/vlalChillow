@@ -24,6 +24,7 @@
        не нужно — ни папки wwwroot, ни прав на запись. Имя ресурса должно совпадать с
        WebPanelHost.IndexResourceName. -->
   <ItemGroup>
+    <EmbeddedResource Include="Assets\server_avatar.jpg" LogicalName="server_avatar.jpg" />
     <EmbeddedResource Include="Web\wwwroot\index.html">
       <LogicalName>StandChillow.LanServer.Web.wwwroot.index.html</LogicalName>
     </EmbeddedResource>
