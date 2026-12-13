@@ -769,8 +769,10 @@ public sealed partial class GameNetHost : IDisposable
             return;
         }
 
-        // Версия клиента нужна матч-каналу: 2.1 ищет карту путём map/…, 2.07 — именем.
-        Client21Registry.Set(result.Player!.Name, LobbyAuth.IsClient21(req.VersionHash));
+        // Версия клиента нужна матч-каналу: 2.1 ищет карту путём каталога, 2.07 — именем.
+        // Ключ — адрес пира, а не ник: 2.07-клиент с тем же ником обязан получать прежний
+        // провод, иначе он падает на «Failed to find level».
+        Client21Registry.Set(peer.Address?.ToString(), LobbyAuth.IsClient21(req.VersionHash));
 
         Console.WriteLine(
             $"[lobby] join OK → {result.Player!.Name} id={result.Player.ServerMemberId} " +
