@@ -95,6 +95,17 @@ public static class Lobby21
         return "map/" + name;
     }
 
+    /// <summary>
+    /// Id уровня для матч-канала (C1). Живой 2.1-хост шлёт там имя каталога без префикса:
+    /// <c>C1 = 'Sandyards'</c>, а 2v2-карта — <c>Sandstone_2v2</c>; префикс <c>map/</c>
+    /// живёт только в лобби-пропсе selected_game_mode.
+    /// </summary>
+    public static string MatchLevelId(string level)
+    {
+        var path = LevelTo21(level);
+        return path.StartsWith("map/", StringComparison.Ordinal) ? path["map/".Length..] : path;
+    }
+
     public static IReadOnlyList<string> LevelsTo21(IEnumerable<string> levels) =>
         levels.Select(LevelTo21).ToList();
 }

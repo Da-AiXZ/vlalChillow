@@ -465,7 +465,7 @@ public sealed partial class GameMatchHost
                 // 2.07-имени «Sandstone 2x2». Перевод только для 2.1-пира; клиент,
                 // уже отдавший путь, не трогаем.
                 if (Client21Registry.Is21(st.RosterName) && levelId is { Length: > 0 })
-                    levelId = Lobby21.LevelTo21(levelId);
+                    levelId = Lobby21.MatchLevelId(levelId);
                 MatchModeIds.ApplyRoomIdentity(room.ActorProps, modeId, levelId);
                 modeId = MatchModeIds.ToWire(modeId);
             }
