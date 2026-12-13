@@ -29,6 +29,7 @@ public sealed class GameNetClient : IDisposable
     private readonly List<Task> _tasks = new();
     private readonly string _captureDir;
     private readonly string _profileName;
+    private bool _versionFallbackTried;
     private readonly bool _saveCaptures;
     private int _captureIndex;
     private NetPeer? _peer;
@@ -142,6 +143,32 @@ public sealed class GameNetClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Автоопределение версии протокола: если хост отклонил встроенную 2.07 как
+    /// InvalidGameVersion, проба переподключается и представляется как 2.1.
+    /// Ровно одна повторная попытка на запуск, затем сдаётся.
+    /// </summary>
+    private bool TryVersionFallback()
+    {
+        if (_versionFallbackTried) return false;
+        var ep = _lobbyEndpoint;
+        if (ep is null) return false;
+        _versionFallbackTried = true;
+        Console.WriteLine(
+            $"[client-lobby] хост отклонил {LobbyAuth.OutgoingVersionHash[..8]}… → повтор как 2.1 " +
+            $"({LobbyAuth.Client21VersionHash[..8]}…)");
+        LobbyAuth.OutgoingVersionHashOverride = LobbyAuth.Client21VersionHash;
+        _joinSent = false;
+        try { _peer?.Disconnect(); } catch { }
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(500);
+            Console.WriteLine($"[client-net] reconnect (2.1) → {ep}");
+            _manager.Connect(ep, GameMatchClient.ConnectionKey);
+        });
+        return true;
+    }
+
     private void SendJoinRequest(NetPeer peer)
     {
         if (_joinSent) return;
@@ -151,7 +178,7 @@ public sealed class GameNetClient : IDisposable
         peer.Send(payload, DeliveryMethod.ReliableSequenced);
         Console.WriteLine(
             $"[client-lobby] TX OpJoinLobbyRequest name='{_profileName}' avatar=0 " +
-            $"ver={LobbyAuth.VersionHash[..8]}… auth={LobbyAuth.AuthHash[..8]}… len={payload.Length}");
+            $"ver={LobbyAuth.OutgoingVersionHash[..8]}… auth={LobbyAuth.AuthHash[..8]}… len={payload.Length}");
         DumpCapture("client_join_req", payload);
     }
 
@@ -223,6 +250,8 @@ public sealed class GameNetClient : IDisposable
                 if (!resp.Success)
                 {
                     Console.WriteLine($"[client-lobby] Join FAIL reason={resp.FailReason}");
+                    if (resp.FailReason == JoinFailReason.InvalidGameVersion && TryVersionFallback())
+                        return;
                     break;
                 }
                 _selfMemberId = resp.SelfMemberId;

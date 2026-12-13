@@ -44,6 +44,19 @@ public static class LobbyAuth
     /// <summary>Wire MD5 hex (ese.bjmy uses uppercase X2).</summary>
     public static readonly string VersionHash = Md5Hex(GameVersion); // 7F8A3CB21BF6C31961C634036D0CFAB6
 
+    /// <summary>
+    /// Исходящий хеш версии для пробы (<c>--client</c>). <c>null</c> = встроенная 2.07.
+    /// Серверные гейты это поле не читают: они сравнивают входящий хеш с
+    /// <see cref="IsAcceptedVersionHash"/>, так что 2.07-путь не меняется.
+    /// </summary>
+    public static string? OutgoingVersionHashOverride { get; set; }
+
+    /// <summary>Действующий исходящий хеш версии (используется только пробой).</summary>
+    public static string OutgoingVersionHash => OutgoingVersionHashOverride ?? VersionHash;
+
+    /// <summary>Хеш версии, снятый с живого клиента StandChillow 2.1 (Alpha 2).</summary>
+    public const string Client21VersionHash = "CFB79534874676F3389BF74ABBE2E80E";
+
     /// <summary>Действующий набор принятых версий: 2.07 + конфиг.</summary>
     private static volatile ClientVersionAcceptance _accepted = ClientVersionAcceptance.BuiltinOnly;
 
@@ -134,7 +147,7 @@ public static class LobbyCodec
     {
         var w = new LobbyWriter();
         w.WriteByte((byte)LobbyOpcode.OpJoinLobbyRequest);
-        w.WriteString(LobbyAuth.VersionHash);
+        w.WriteString(LobbyAuth.OutgoingVersionHash);
         w.WriteString(LobbyAuth.AuthHash);
         w.WriteString(profileName);
         if (avatar is { Length: > 0 })
