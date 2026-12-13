@@ -689,11 +689,14 @@ public sealed partial class GameNetHost : IDisposable
         if (r.Remaining != 0)
             Console.WriteLine($"[lobby] warning: {r.Remaining} trailing bytes after JoinLobbyRequest");
 
+        var versionMatch = LobbyAuth.MatchVersion(req.VersionHash);
+        var authOk = LobbyAuth.HashEquals(req.AuthHash, LobbyAuth.AuthHash);
         Console.WriteLine(
             $"[lobby] JoinRequest name='{req.Profile.Name}' avatar={(req.Profile.Avatar?.Length ?? 0)} " +
             $"ver='{req.VersionHash}' auth='{req.AuthHash}' " +
-            $"verOk={LobbyAuth.HashEquals(req.VersionHash, LobbyAuth.VersionHash)} " +
-            $"authOk={LobbyAuth.HashEquals(req.AuthHash, LobbyAuth.AuthHash)}");
+            $"verOk={versionMatch != ClientVersionMatch.None} " +
+            $"verMatch={versionMatch.ToString().ToLowerInvariant()} " +
+            $"authOk={authOk}");
 
         // Справочник «ник ↔ id ↔ IP» пишем только после всех гейтов и успешного входа.
         // Раньше это было до проверки бана: невинный, попробовавший чужой забаненный ник,
@@ -1099,6 +1102,11 @@ public sealed partial class GameNetHost : IDisposable
         // MaxMembers уже прокламлен в 1..255 конфигом — приведение безопасно.
         LobbySession.MaxMembersOverride = (byte)Math.Clamp(config.Server.MaxMembers, 1, 255);
         LobbySession.WelcomeMessageOverride = config.Server.WelcomeMessage;
+
+        // Версии клиента: встроенная 2.07 + lan.acceptedVersions / lan.acceptedVersionHashes.
+        // Здесь же — при config reload: набор пересобирается, кривые записи пишут warning.
+        LobbyAuth.ConfigureAcceptedVersions(
+            config.Lan.AcceptedVersions, config.Lan.AcceptedVersionHashes);
 
         // CLI/--verbose уже мог включить трейс — конфиг не должен его выключать.
         Diag.Apply(config.Debug, config.Tuning.HealthIntervalSec, config.Launch.Verbose);

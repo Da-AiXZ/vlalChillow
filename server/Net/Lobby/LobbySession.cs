@@ -217,6 +217,14 @@ public sealed class LobbySession
         }
     }
 
+    /// <summary>
+    /// Единый гейт версии для обоих входов — обычного (<see cref="HandleJoinRequest"/>)
+    /// и теневого (<see cref="HandleShadowJoinRequest"/>). 2.07 встроена и принята всегда;
+    /// 2.1 и прочие — только если добавлены в <c>lan.acceptedVersions</c> / <c>...Hashes</c>.
+    /// </summary>
+    internal static bool IsJoinVersionAccepted(JoinLobbyRequest req) =>
+        LobbyAuth.IsAcceptedVersionHash(req.VersionHash);
+
     public JoinResult HandleJoinRequest(
         NetPeer peer,
         JoinLobbyRequest req,
@@ -233,7 +241,7 @@ public sealed class LobbySession
 
             // Dedicated server intentionally does NOT enforce MaxMembersReached (live phone = 4).
 
-            if (!LobbyAuth.HashEquals(req.VersionHash, LobbyAuth.VersionHash))
+            if (!IsJoinVersionAccepted(req))
                 return JoinResult.Fail(JoinFailReason.InvalidGameVersion, "version hash mismatch");
 
             if (!LobbyAuth.HashEquals(req.AuthHash, LobbyAuth.AuthHash))
@@ -334,7 +342,7 @@ public sealed class LobbySession
             if (!_byPeer.TryGetValue(peer, out var player))
                 return JoinResult.Fail(JoinFailReason.NotJoinable, "unknown peer");
 
-            if (!LobbyAuth.HashEquals(req.VersionHash, LobbyAuth.VersionHash))
+            if (!IsJoinVersionAccepted(req))
                 return JoinResult.Fail(JoinFailReason.InvalidGameVersion, "version hash mismatch");
 
             if (!LobbyAuth.HashEquals(req.AuthHash, LobbyAuth.AuthHash))
