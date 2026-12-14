@@ -1205,6 +1205,10 @@ public sealed class GameMatchClient : IDisposable
             LobbyVariant.FromString(MatchHostActor.BootstrapUid), "uid");
         SendProbeProp(peer, actor, MatchRoomPropKeys.BadgeId, LobbyVariant.FromInt(0), "badgeId");
         SendProbeProp(peer, actor, MatchRoomPropKeys.FromLobby, LobbyVariant.FromBool(false), "from_lobby");
+        // Аватар — те же байты, что сервер ставит своему актору: без него слот
+        // остаётся без портрета, а для хоста не закрыт гейт uid+from_lobby+avatar.
+        SendProbeProp(peer, actor, MatchRoomPropKeys.Avatar,
+            LobbyVariant.FromBytes(MatchHostActor.PlaceholderAvatarJpeg), "avatar");
 
         var teamPkt = MatchCodec.BuildClientSetProperty(
             actor,

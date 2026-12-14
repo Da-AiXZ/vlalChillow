@@ -147,7 +147,10 @@ public static class LobbyCodec
     public static string ParseChatRequest(LobbyReader r) => r.ReadString();
 
     /// <summary>Build OpJoinLobbyRequest from known auth/profile (never from captured bytes).</summary>
-    public static byte[] BuildJoinRequest(string profileName, byte[]? avatar = null)
+    public static byte[] BuildJoinRequest(
+        string profileName,
+        byte[]? avatar = null,
+        IReadOnlyList<(string Key, LobbyVariant Value)>? props = null)
     {
         var w = new LobbyWriter();
         w.WriteByte((byte)LobbyOpcode.OpJoinLobbyRequest);
@@ -164,7 +167,10 @@ public static class LobbyCodec
         {
             w.WriteByte(0);
         }
-        w.WriteBareEmptyProps();
+        if (props is { Count: > 0 })
+            w.WriteBareProps(props);
+        else
+            w.WriteBareEmptyProps();
         return w.ToArray();
     }
 

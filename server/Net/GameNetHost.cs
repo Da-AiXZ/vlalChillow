@@ -1242,10 +1242,22 @@ public sealed partial class GameNetHost : IDisposable
     {
         DashboardHub.PostChat(LobbySession.ServerPlayerName, text, fromServer: true);
         var bytes = LobbyCodec.BuildChatEvent(LobbySession.ServerMemberId, text);
+        var seen = new HashSet<NetPeer>();
         foreach (var p in _session.JoinedPlayers())
         {
             if (except is not null && ReferenceEquals(p.Peer, except)) continue;
+            seen.Add(p.Peer);
             Send(p.Peer, bytes);
+        }
+
+        // Скрытые пиры (теневой бан, привязка, отказ ника) в росписи не значатся, и общий
+        // проход их не видел: уведомление о бане/привязке доходило, а серверные сообщения
+        // нет. Пишем им тоже — слушать их по-прежнему нельзя, видеть сервер можно.
+        foreach (var peer in HiddenPeers())
+        {
+            if (except is not null && ReferenceEquals(peer, except)) continue;
+            if (!seen.Add(peer)) continue;
+            Send(peer, bytes);
         }
 
         // Лобби-кадр (OpChat) не доходит до игрока в катке — там другая сессия на 7777

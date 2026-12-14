@@ -174,10 +174,16 @@ public sealed class GameNetClient : IDisposable
         if (_joinSent) return;
         _joinSent = true;
         // Built from known auth/profile structure — not a captured blob replay.
-        var payload = LobbyCodec.BuildJoinRequest(_profileName, avatar: null);
+        // 2.1: ровно те же аватар и агент, что сервер шлёт для своего слота
+        // (Lobby21). 2.07-провод не меняется: у серверной строки там ни аватара,
+        // ни props, поэтому 2.07-проба отправляет их как раньше.
+        var (avatar, props) =
+            Lobby21.ProbeProfile(LobbyAuth.IsClient21(LobbyAuth.OutgoingVersionHash));
+        var payload = LobbyCodec.BuildJoinRequest(_profileName, avatar, props);
         peer.Send(payload, DeliveryMethod.ReliableSequenced);
         Console.WriteLine(
-            $"[client-lobby] TX OpJoinLobbyRequest name='{_profileName}' avatar=0 " +
+            $"[client-lobby] TX OpJoinLobbyRequest name='{_profileName}' " +
+            $"avatar={avatar?.Length ?? 0}B props={props?.Count ?? 0} " +
             $"ver={LobbyAuth.OutgoingVersionHash[..8]}… auth={LobbyAuth.AuthHash[..8]}… len={payload.Length}");
         DumpCapture("client_join_req", payload);
     }

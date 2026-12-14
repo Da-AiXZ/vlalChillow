@@ -81,6 +81,21 @@ public static class Lobby21
     }
 
     /// <summary>
+    /// Профиль пробы-клиента на проводе: ровно то, что сервер шлёт для своего слота
+    /// (аватар + <c>character_loadout</c>). 2.07-провод не меняется — там пусто,
+    /// как у серверной строки в 2.07-ростере.
+    /// </summary>
+    public static (byte[]? Avatar, List<(string Key, LobbyVariant Value)>? Props) ProbeProfile(
+        bool is21) =>
+        is21
+            ? (ServerAvatar,
+                new List<(string Key, LobbyVariant Value)>
+                {
+                    ("character_loadout", LobbyVariant.FromString(RandomAgentLoadout())),
+                })
+            : ((byte[]?)null, null);
+
+    /// <summary>
     /// Карта 2.07 → путь уровня 2.1: 2.1 ищет уровни в каталоге как <c>map/&lt;Name&gt;</c>,
     /// снято с живого клиента: <c>map/Sandstone_2v2</c>, <c>map/Sandyards</c>, <c>map/Prison_2v2</c>.
     /// </summary>
