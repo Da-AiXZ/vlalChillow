@@ -35,15 +35,12 @@ public sealed partial class TelegramBot
     /// <summary>Если цикл не просыпался дольше — пишем в лог: молчаливое зависание видно сразу.</summary>
     private static readonly TimeSpan ApprovalStallWarn = TimeSpan.FromSeconds(60);
 
-    private DateTime _approvalLoopTickUtc = DateTime.UtcNow;
-    private DateTime _approvalStallLoggedUtc = DateTime.MinValue;
+    private long _approvalLoopTicksUtc = DateTime.UtcNow.Ticks;
     private long _noTgLoggedPlayerId;
     private DateTime _noTgLoggedUtc = DateTime.MinValue;
 
     private async Task ApprovalLoopAsync(CancellationToken ct)
     {
-        _ = Task.Run(() => ApprovalWatchdogAsync(ct), ct);
-
         while (!ct.IsCancellationRequested)
         {
             try
@@ -130,16 +127,20 @@ public sealed partial class TelegramBot
                     }
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
+                // Остановка сервиса — единственный случай, когда цикл вправе выйти.
                 return;
             }
             catch (Exception ex)
             {
+                // Сюда попадает и таймаут панели: HttpClient бросает
+                // OperationCanceledException, а раньше этот catch делал return —
+                // цикл умирал молча, и заявки не приходили до перезапуска бота.
                 Log($"опрос заявок: {ex.Message}");
             }
 
-            _approvalLoopTickUtc = DateTime.UtcNow;
+            Interlocked.Exchange(ref _approvalLoopTicksUtc, DateTime.UtcNow.Ticks);
 
             try
             {
@@ -152,34 +153,58 @@ public sealed partial class TelegramBot
         }
     }
 
+    /// <summary>Цикл заявок под надзором: упал или залип — поднимаем заново.</summary>
+    private void StartApprovalLoop(CancellationToken ct) =>
+        _ = Task.Run(() => ApprovalSupervisorAsync(ct), ct);
+
     /// <summary>
-    /// Сторож: если цикл заявок перестал просыпаться, это видно в логе без перезапуска.
+    /// Сторож цикла заявок. Пишет в лог простой и перезапускает залипший цикл.
     /// </summary>
     /// <remarks>
-    /// Заявка однажды просидела две-три минуты и ушла только после рестарта бота, причём
-    /// в логе не было ни отправки, ни ошибки. Молчаливое зависание дороже любой ошибки:
-    /// этот сторож превращает его в строку с длительностью.
+    /// Однажды заявки перестали приходить после первой-второй штуки, и понять это
+    /// из лога было нельзя: цикл выходил по <see cref="OperationCanceledException"/>
+    /// от таймаута панели и молчал. Теперь любой такой случай — строка в логе и
+    /// новый цикл, а не тишина до перезапуска сервиса.
     /// </remarks>
-    private async Task ApprovalWatchdogAsync(CancellationToken ct)
+    private async Task ApprovalSupervisorAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
+            using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            Interlocked.Exchange(ref _approvalLoopTicksUtc, DateTime.UtcNow.Ticks);
+            var loop = Task.Run(() => ApprovalLoopAsync(loopCts.Token), loopCts.Token);
+
+            while (!ct.IsCancellationRequested && !loop.IsCompleted)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                var tick = new DateTime(
+                    Interlocked.Read(ref _approvalLoopTicksUtc), DateTimeKind.Utc);
+                var idle = DateTime.UtcNow - tick;
+                if (idle < ApprovalStallWarn) continue;
+
+                Log($"цикл заявок молчит {(int)idle.TotalSeconds} с — перезапускаю");
+                loopCts.Cancel();
+                break;
+            }
+
+            if (ct.IsCancellationRequested) return;
+
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(15), ct);
+                await Task.Delay(TimeSpan.FromSeconds(2), ct);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
-
-            var nowWatch = DateTime.UtcNow;
-            var idle = nowWatch - _approvalLoopTickUtc;
-            if (idle < ApprovalStallWarn) continue;
-            if (nowWatch - _approvalStallLoggedUtc < ApprovalStallWarn) continue;
-
-            _approvalStallLoggedUtc = nowWatch;
-            Log($"цикл заявок молчит {(int)idle.TotalSeconds} с — застрял на запросе или отправке");
         }
     }
 

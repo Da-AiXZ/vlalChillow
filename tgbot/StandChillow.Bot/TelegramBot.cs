@@ -136,7 +136,9 @@ public sealed partial class TelegramBot
         _ = Task.Run(() => AnnounceLoopAsync(ct), ct);
 
         // Заявки «подтверди новый IP»: тоже отдельная петля.
-        _ = Task.Run(() => ApprovalLoopAsync(ct), ct);
+        // Под надзором: если петля упадёт или залипнет, её поднимут заново,
+        // а не оставят заявки без доставки до перезапуска сервиса.
+        StartApprovalLoop(ct);
 
         await Task.Delay(Timeout.Infinite, ct);
     }
