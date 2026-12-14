@@ -76,6 +76,20 @@ public sealed class AccountStoreTests
     }
 
     [Fact]
+    public void GetOrCreateSameNick_GivesSameIdOnRejoin()
+    {
+        // Анти-влал показывает id ДО входа. Если бы повторный вход давал новый номер,
+        // добавление в admin.ids не пустило бы того же человека тем же ником.
+        var store = NewStore();
+
+        var first = store.GetOrCreate("v|a|l", Now);
+        var second = store.GetOrCreate("v|a|l", Now.AddMinutes(5));
+
+        Assert.Equal(first!.Id, second!.Id);
+        Assert.Single(store.FindAccountsByNick("v|a|l"));
+    }
+
+    [Fact]
     public void GetOrCreateTreatsNickCaseAsDifferentAccount()
     {
         var store = NewStore();

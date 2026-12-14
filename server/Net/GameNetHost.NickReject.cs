@@ -64,6 +64,14 @@ public sealed partial class GameNetHost
             // Подсказка «смени одну букву» здесь вредна: нужен полностью другой ник.
             SendServerChatTo(peer, $"ник «{shown}» выдаёт себя за влала");
             SendServerChatTo(peer, "возьми полностью другой ник — этот не подойдёт");
+
+            // Влала пускает только админка, но узнать свой id неоткуда: показываем его
+            // прямо здесь. Аккаунт заводится тем же путём, что при обычном входе, —
+            // выдуманный номер не совпал бы с настоящим, и admin.ids бы не сработал.
+            // Для обычного «ник хуйня» id не выдаём: там правится ник, а не права.
+            var account = _accounts?.GetOrCreate(check.Name, DateTime.UtcNow);
+            if (account is not null)
+                SendServerChatTo(peer, NickPolicy.AdminIdHint(account.Id));
         }
         else
         {
