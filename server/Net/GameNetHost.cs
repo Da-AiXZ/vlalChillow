@@ -1099,6 +1099,9 @@ public sealed partial class GameNetHost : IDisposable
     /// Применяет конфиг к живому хосту. Только выделенный сервер:
     /// вызывается из конструктора и из <see cref="ReloadConfig"/>.
     /// </summary>
+    /// <summary>Строка о версиях клиента печатается один раз за запуск.</summary>
+    private static bool _versionsLogged;
+
     private void ApplyRuntimeConfig(ServerConfig config)
     {
         _startGate.Apply(config);
@@ -1112,10 +1115,22 @@ public sealed partial class GameNetHost : IDisposable
         LobbySession.MaxMembersOverride = (byte)Math.Clamp(config.Server.MaxMembers, 1, 255);
         LobbySession.WelcomeMessageOverride = config.Server.WelcomeMessage;
 
-        // Версии клиента: встроенная 2.07 + lan.acceptedVersions / lan.acceptedVersionHashes.
-        // Здесь же — при config reload: набор пересобирается, кривые записи пишут warning.
-        LobbyAuth.ConfigureAcceptedVersions(
-            config.Lan.AcceptedVersions, config.Lan.AcceptedVersionHashes);
+        // Версии клиента встроены: 2.07 и 2.1 принимаются всегда, настраивать нечего.
+        // Строка печатается один раз за запуск — reload не должен её дублировать.
+        if (!_versionsLogged)
+        {
+            _versionsLogged = true;
+            Console.WriteLine(
+                $"[version] версии клиента: {ClientVersionAcceptance.Current.Describe()}");
+
+            // Старый config.json мог сохранить блок lan: он больше ни на что не влияет.
+            if (config.Lan is { } legacy
+                && (legacy.AcceptedVersions is not null || legacy.AcceptedVersionHashes is not null))
+            {
+                Console.WriteLine(
+                    "[version] блок lan в config.json больше не нужен — 2.1 принимается всегда");
+            }
+        }
 
         // CLI/--verbose уже мог включить трейс — конфиг не должен его выключать.
         Diag.Apply(config.Debug, config.Tuning.HealthIntervalSec, config.Launch.Verbose);
