@@ -35,9 +35,8 @@ public static class LobbyAuth
     /// Runtime LAN version string (APK 2.07 OBT F1).
     /// eth.cctor still seeds cnuv from literal cnus="1.0.0", but NetcodeSupport.Init
     /// overwrites cnuv via eth.bjqn(cui.balw()) → Build version "2.07".
-    /// 2.07 принята всегда; 2.06 намеренно не поддерживается. Доп. версии (например 2.1)
-    /// добавляются только через <c>config.json</c> → <c>lan.acceptedVersions</c> /
-    /// <c>lan.acceptedVersionHashes</c> и проверяются <see cref="IsAcceptedVersionHash"/>.
+    /// 2.07 и 2.1 приняты всегда (<see cref="ClientVersionAcceptance"/>); 2.06 намеренно
+    /// не поддерживается. Конфигом это не настраивается.
     /// </summary>
     public const string GameVersion = "2.07";
 
@@ -61,37 +60,19 @@ public static class LobbyAuth
     public static bool IsClient21(string? wireHash) =>
         string.Equals(wireHash, Client21VersionHash, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Действующий набор принятых версий: 2.07 + конфиг.</summary>
-    private static volatile ClientVersionAcceptance _accepted = ClientVersionAcceptance.BuiltinOnly;
-
-    /// <summary>Текущий набор принятых версий (только чтение).</summary>
-    public static ClientVersionAcceptance AcceptedVersions => _accepted;
-
-    /// <summary>
-    /// Заменяет действующий набор версий. Вызывается на старте и при <c>config reload</c>
-    /// из <c>GameNetHost.ApplyRuntimeConfig</c>. 2.07 остаётся принятой всегда.
-    /// </summary>
-    public static void ConfigureAcceptedVersions(
-        IEnumerable<string>? versions,
-        IEnumerable<string>? hashes,
-        Action<string>? warn = null)
-    {
-        var configured = ClientVersionAcceptance.Create(
-            versions,
-            hashes,
-            warn ?? (message => Console.WriteLine($"[version] предупреждение: {message}")));
-        _accepted = configured;
-        Console.WriteLine($"[version] принятые версии клиента: {configured.Describe()}");
-    }
+    /// <summary>Действующий набор принятых версий: 2.07 и 2.1.</summary>
+    public static ClientVersionAcceptance AcceptedVersions => ClientVersionAcceptance.Current;
 
     /// <summary>
     /// Единый гейт версии для всех входов в лобби (обычный и теневой).
-    /// true — хеш встроенный 2.07 или добавлен конфигом.
+    /// true — встроенная 2.07 или 2.1.
     /// </summary>
-    public static bool IsAcceptedVersionHash(string? wire) => _accepted.IsAccepted(wire);
+    public static bool IsAcceptedVersionHash(string? wire) =>
+        ClientVersionAcceptance.Current.IsAccepted(wire);
 
     /// <summary>Чем принят хеш (<see cref="ClientVersionMatch.None"/> — отказ).</summary>
-    public static ClientVersionMatch MatchVersion(string? wire) => _accepted.Match(wire);
+    public static ClientVersionMatch MatchVersion(string? wire) =>
+        ClientVersionAcceptance.Current.Match(wire);
 
     /// <summary>
     /// Exact auth hash from a live 2.07 OBT F1 JoinLobbyRequest. The source key
