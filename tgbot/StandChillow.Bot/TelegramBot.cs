@@ -55,10 +55,19 @@ public sealed partial class TelegramBot
         HttpClient? http = null;
         if (!string.IsNullOrWhiteSpace(config.TelegramProxy))
         {
+            // Свой HttpClient нужен ради прокси, но вместе с ним теряется защита
+            // библиотеки: её клиент по умолчанию держит соединения не дольше трёх
+            // минут. Через прокси мёртвое соединение иначе живёт вечно, и запрос
+            // висит молча — заявки «приходили через пять минут».
             http = new HttpClient(new SocketsHttpHandler
             {
                 Proxy = new WebProxy(config.TelegramProxy),
                 UseProxy = true,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(3),
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+                KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+                KeepAlivePingTimeout = TimeSpan.FromSeconds(15),
+                KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
             });
         }
 
