@@ -178,7 +178,8 @@ public sealed class MatchReconnectTests
         Assert.Equal((byte)0, oldState.ActorNr);
         Assert.Same(room, newState.Room);
         Assert.Equal((byte)2, newState.ActorNr);
-        Assert.Equal(MatchTeam.Tr, newState.PendingReconnectTeam);
+        // Сторона не назначается автоматически: вернувшийся выбирает команду сам.
+        Assert.Null(newState.PendingReconnectTeam);
         Assert.DoesNotContain((byte)2, room.SpawnedPawns);
         // Issue #40: the roster was already frozen (combat). The returning player leaves this
         // round like a disconnect; his old death state is not silently turned back into "alive".
@@ -304,7 +305,8 @@ public sealed class MatchReconnectTests
         Assert.False(adoption.ClearedRoundDeath);
         Assert.Contains((short)777, newState.PendingWorldCleanupIds);
         Assert.Equal((byte)2, newState.ActorNr);
-        Assert.Equal(MatchTeam.Tr, newState.PendingReconnectTeam);
+        // Сторона не назначается автоматически: вернувшийся выбирает команду сам.
+        Assert.Null(newState.PendingReconnectTeam);
         Assert.True(newState.ReconnectIdentityTrusted);
     }
 

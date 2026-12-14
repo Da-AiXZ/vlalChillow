@@ -86,6 +86,11 @@ public static class ClientProbeMode
                 case "--match-ip" when i + 1 < args.Length:
                     forceMatchIpRaw = args[++i];
                     break;
+                case "--version-hash" when i + 1 < args.Length:
+                    StandChillow.LanServer.Net.Lobby.LobbyAuth.OutgoingVersionHashOverride =
+                        args[++i].Trim().ToUpperInvariant();
+                    Console.WriteLine($"[client] force version hash {args[i]}");
+                    break;
                 case "--port" when i + 1 < args.Length && int.TryParse(args[i + 1], out var p):
                     forcePort = p;
                     i++;

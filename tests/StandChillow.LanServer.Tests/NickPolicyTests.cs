@@ -79,6 +79,18 @@ public sealed class NickPolicyTests
     }
 
     [Fact]
+    public void ImpersonationReject_GivesAccountIdForAdminList()
+    {
+        // Только анти-влал показывает id: именно его вписывают в admin.ids,
+        // чтобы зайти своим же ником. Формат проверяем буквально.
+        var line = NickPolicy.AdminIdHint(1000003);
+
+        Assert.Contains("#1000003", line);
+        Assert.Contains("admin.ids", line);
+        Assert.Contains("config.json", line);
+    }
+
+    [Fact]
     public void Suggest_DoesNotOfferVlalLookalike()
     {
         Assert.Equal("", NickPolicy.Suggest("Влал"));

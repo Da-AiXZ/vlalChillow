@@ -356,7 +356,7 @@ public sealed partial class GameNetHost
         var isAdmin = IsAdminId(id);
         var authorized = IsAdminAuthorized(id, player.Peer.Address);
 
-        reply($"ник: '{nick}' · id: #{id} · IP: {player.Peer.Address}");
+        reply($"ник: '{nick}' · id: #{id} · версия: {(player.IsClient21 ? "2.1" : "2.07")} · IP: {player.Peer.Address}");
         reply(isAdmin
             ? (authorized ? "админ: да (id в admin.ids), пароль принят"
                           : "админ: id в admin.ids, пароль не введён")

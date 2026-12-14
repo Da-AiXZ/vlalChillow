@@ -297,6 +297,14 @@ public static class NickPolicy
         cleaned = ControlPattern.Replace(cleaned, " ");
         return cleaned.Trim();
     }
+
+    /// <summary>
+    /// Строка с номером аккаунта для отказа «выдаёт себя за влала». Такой ник пускает
+    /// только админка, но до неё человеку неоткуда узнать свой id — поэтому номер
+    /// показываем прямо в чате сразу после строк про ник.
+    /// </summary>
+    public static string AdminIdHint(int id) =>
+        $"ID аккаунта: #{id} · добавь в admin.ids в config.json и зайди этим же ником";
 }
 
 /// <summary>Результат <see cref="NickPolicy.Check"/>: пускать или нет и почему.</summary>

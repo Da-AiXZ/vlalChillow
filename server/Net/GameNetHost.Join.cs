@@ -49,6 +49,18 @@ public sealed partial class GameNetHost
             return;
         }
 
+        // В клиенте 2.1 этих режимов нет: брони не ставим и op9 не шлём — иначе
+        // телефон проваливается на «Failed to find level». 2.07 не ограничен.
+        if (player is { IsClient21: true } && Lobby21.IsModeUnsupported21(mode.GameModeId))
+        {
+            reply($"2.1 не поддерживает режим «{mode.DisplayName}» — его нет в этой версии игры");
+            reply($"выбери другой режим: /join 2v2 #{parsed.RoomNumber}");
+            Console.WriteLine(
+                $"[lobby] {who}: /join {parsed.ModeToken} отклонён — " +
+                $"режим «{mode.GameModeId}» недоступен в 2.1");
+            return;
+        }
+
         var rooms = _match.Rooms;
         if (rooms is null || !rooms.TryFind(mode.GameModeId, parsed.RoomNumber, out var room))
         {

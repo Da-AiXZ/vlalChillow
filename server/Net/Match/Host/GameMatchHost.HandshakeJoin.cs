@@ -281,6 +281,10 @@ public sealed partial class GameMatchHost
             ? ""
             : NickPolicy.Canonical(req.Room);
 
+        // Версия этого конкретного клиента: 2.1 ищет карты путём каталога, 2.07 — именем.
+        // Ник берём из запроса — он же уходил в лобби; неизвестен → 2.07.
+        st.IsClient21 = Client21Registry.Is21(joinNick);
+
         // CreateOnly / JoinOrCreate may register under the password they send.
         // JoinOnly: ensure Dedik LAN room (Play may race slightly before EnsureLanRoom).
         if (req.Mode is JoinRoomMode.CreateOnly or JoinRoomMode.JoinOrCreate)
@@ -396,7 +400,9 @@ public sealed partial class GameMatchHost
                             && ReferenceEquals(memory.Room, room)
                             && memory.HasFightingTeam)
                         {
-                            st.PendingReconnectTeam = memory.Team;
+                            // Команду НЕ восстанавливаем: человек сам выбирает сторону,
+                            // когда вернулся. Счёт/деньги переносим, а не сторону.
+                            st.PendingReconnectTeam = null;
                             st.MatchStatsCarried = true;
                             restoredStats = memory.RestoreInto(room, nr);
                         }
@@ -450,6 +456,9 @@ public sealed partial class GameMatchHost
             byte roomC2;
             string modeId;
             string levelId;
+            // Ид карты для ответа ЭТОМУ пиру: 2.1 — путь каталога, 2.07 — имя как есть.
+            // В props комнаты всегда уходит канонический 2.07-ид (см. ниже).
+            string peerLevelId;
             lock (_roomGate)
             {
                 actorsSnap = room.Actors.ToList();
@@ -461,6 +470,13 @@ public sealed partial class GameMatchHost
                 levelId = ReadRoomLevelId(room) ?? _matchSelectedLevel;
                 // The client resolves the match by its wire id (duel → «RankedDuel»);
                 // an unknown id kills the 2.07 client right after this response.
+                // 2.1 ищет карту путём каталога и падает на 2.07-имени «Prison 2x2».
+                // Перевод — только в ответ этому пиру. В общие props комнаты кладём
+                // канонический 2.07-ид: иначе переведённое «Prison_2v2» прочитает
+                // следующий 2.07-клиент и тоже упадёт на «Failed to find level».
+                peerLevelId = levelId;
+                if (st.IsClient21 && levelId is { Length: > 0 })
+                    peerLevelId = Lobby21.MatchLevelId(levelId);
                 MatchModeIds.ApplyRoomIdentity(room.ActorProps, modeId, levelId);
                 modeId = MatchModeIds.ToWire(modeId);
             }
@@ -478,11 +494,13 @@ public sealed partial class GameMatchHost
                 RoomName = LanCreateRoomPasswordKey,
                 Open = true,
                 MaxActorsHint = maxHint,
-                RoomProps = MatchGapDefaults.BuildRoomProps(modeId, levelId, c2: roomC2),
+                RoomProps = MatchGapDefaults.BuildRoomProps(modeId, peerLevelId, c2: roomC2),
                 Actors = actorsSnap.Select(a => new MatchGapActor
                 {
                     ActorNr = a.Nr,
-                    Name = a.Name,
+                    // Только отображение: в комнате и в справочнике ник остаётся чистым,
+                    // иначе поедут id, баны и склейка аккаунтов.
+                    Name = Lobby21.WithVersionTag(a.Name, Client21Registry.Is21(a.Name)),
                     UserId = a.UserId,
                     Props = null,
                     Flag = false,

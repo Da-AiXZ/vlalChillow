@@ -689,11 +689,14 @@ public sealed partial class GameNetHost : IDisposable
         if (r.Remaining != 0)
             Console.WriteLine($"[lobby] warning: {r.Remaining} trailing bytes after JoinLobbyRequest");
 
+        var versionMatch = LobbyAuth.MatchVersion(req.VersionHash);
+        var authOk = LobbyAuth.HashEquals(req.AuthHash, LobbyAuth.AuthHash);
         Console.WriteLine(
             $"[lobby] JoinRequest name='{req.Profile.Name}' avatar={(req.Profile.Avatar?.Length ?? 0)} " +
             $"ver='{req.VersionHash}' auth='{req.AuthHash}' " +
-            $"verOk={LobbyAuth.HashEquals(req.VersionHash, LobbyAuth.VersionHash)} " +
-            $"authOk={LobbyAuth.HashEquals(req.AuthHash, LobbyAuth.AuthHash)}");
+            $"verOk={versionMatch != ClientVersionMatch.None} " +
+            $"verMatch={versionMatch.ToString().ToLowerInvariant()} " +
+            $"authOk={authOk}");
 
         // Справочник «ник ↔ id ↔ IP» пишем только после всех гейтов и успешного входа.
         // Раньше это было до проверки бана: невинный, попробовавший чужой забаненный ник,
@@ -765,6 +768,15 @@ public sealed partial class GameNetHost : IDisposable
                 Send(peer, result.ResponseBytes);
             return;
         }
+
+        // Версия клиента нужна матч-каналу (отдельный сокет): запоминаем по нику и
+        // перезаписываем на каждый вход, в обе стороны. Ник у каждого клиента свой,
+        // поэтому сто человек на сервере могут быть на разных версиях одновременно.
+        Client21Registry.Set(result.Player!.Name, LobbyAuth.IsClient21(req.VersionHash));
+
+        // Первую ~секунду пир ещё грузит лобби: текст, отправленный сразу, улетает
+        // в пустоту. Держим его в очереди и отдаём всё разом, когда пир готов.
+        BeginLobbyChatWarmup(peer);
 
         Console.WriteLine(
             $"[lobby] join OK → {result.Player!.Name} id={result.Player.ServerMemberId} " +
@@ -1100,6 +1112,11 @@ public sealed partial class GameNetHost : IDisposable
         LobbySession.MaxMembersOverride = (byte)Math.Clamp(config.Server.MaxMembers, 1, 255);
         LobbySession.WelcomeMessageOverride = config.Server.WelcomeMessage;
 
+        // Версии клиента: встроенная 2.07 + lan.acceptedVersions / lan.acceptedVersionHashes.
+        // Здесь же — при config reload: набор пересобирается, кривые записи пишут warning.
+        LobbyAuth.ConfigureAcceptedVersions(
+            config.Lan.AcceptedVersions, config.Lan.AcceptedVersionHashes);
+
         // CLI/--verbose уже мог включить трейс — конфиг не должен его выключать.
         Diag.Apply(config.Debug, config.Tuning.HealthIntervalSec, config.Launch.Verbose);
 
@@ -1225,10 +1242,22 @@ public sealed partial class GameNetHost : IDisposable
     {
         DashboardHub.PostChat(LobbySession.ServerPlayerName, text, fromServer: true);
         var bytes = LobbyCodec.BuildChatEvent(LobbySession.ServerMemberId, text);
+        var seen = new HashSet<NetPeer>();
         foreach (var p in _session.JoinedPlayers())
         {
             if (except is not null && ReferenceEquals(p.Peer, except)) continue;
+            seen.Add(p.Peer);
             Send(p.Peer, bytes);
+        }
+
+        // Скрытые пиры (теневой бан, привязка, отказ ника) в росписи не значатся, и общий
+        // проход их не видел: уведомление о бане/привязке доходило, а серверные сообщения
+        // нет. Пишем им тоже — слушать их по-прежнему нельзя, видеть сервер можно.
+        foreach (var peer in HiddenPeers())
+        {
+            if (except is not null && ReferenceEquals(peer, except)) continue;
+            if (!seen.Add(peer)) continue;
+            Send(peer, bytes);
         }
 
         // Лобби-кадр (OpChat) не доходит до игрока в катке — там другая сессия на 7777
@@ -1284,7 +1313,59 @@ public sealed partial class GameNetHost : IDisposable
         });
     }
 
+    /// <summary>
+    /// Сколько пир должен прожить в лобби, прежде чем ему можно отправлять текст.
+    /// Клиент в это время ещё строит экран, и кадр чата просто теряется.
+    /// </summary>
+    private static readonly TimeSpan LobbyChatWarmup = TimeSpan.FromSeconds(1.2);
+
+    private readonly object _chatGate = new();
+    private readonly Dictionary<NetPeer, DateTime> _lobbyChatReadyAt = new();
+    private readonly Dictionary<NetPeer, List<byte[]>> _lobbyChatPending = new();
+
+    /// <summary>Отмечает свежий вход в лобби и ставит отложенную выдачу накопленного.</summary>
+    private void BeginLobbyChatWarmup(NetPeer peer)
+    {
+        lock (_chatGate)
+            _lobbyChatReadyAt[peer] = DateTime.UtcNow + LobbyChatWarmup;
+        Schedule((int)LobbyChatWarmup.TotalMilliseconds + 150, () => FlushLobbyChat(peer));
+    }
+
+    /// <summary>Отдаёт всё, что накопилось за время загрузки клиента, в исходном порядке.</summary>
+    private void FlushLobbyChat(NetPeer peer)
+    {
+        List<byte[]>? pending;
+        lock (_chatGate)
+        {
+            _lobbyChatReadyAt.Remove(peer);
+            _lobbyChatPending.Remove(peer, out pending);
+        }
+        if (pending is null) return;
+        foreach (var bytes in pending)
+            SendRaw(peer, bytes);
+    }
+
     private void Send(NetPeer peer, byte[] payload)
+    {
+        // Только чат: JoinResponse, op9 и прочий протокол уходят сразу, как и раньше.
+        if (payload.Length > 0 && payload[0] == (byte)LobbyOpcode.OpChatMessageEvent)
+        {
+            lock (_chatGate)
+            {
+                if (_lobbyChatReadyAt.TryGetValue(peer, out var readyAt)
+                    && DateTime.UtcNow < readyAt)
+                {
+                    if (!_lobbyChatPending.TryGetValue(peer, out var list))
+                        _lobbyChatPending[peer] = list = new List<byte[]>();
+                    list.Add(payload);
+                    return;
+                }
+            }
+        }
+        SendRaw(peer, payload);
+    }
+
+    private void SendRaw(NetPeer peer, byte[] payload)
     {
         // Lobby ops use gcv.Reliable. ReliableSequenced cannot fragment (>~1020B throws);
         // real phone JoinResponse is ~13KB with avatars → ReliableOrdered (same as match TX).

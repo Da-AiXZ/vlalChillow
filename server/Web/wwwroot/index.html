@@ -5291,17 +5291,17 @@ function renderModes(){
      РЕАЛИЗОВАННЫЙ из каталога: нерабочий режим выбрать нельзя, значит и
      показывать его выбранным незачем. */
   var cur = modeById(curMode);
-  if (!cur || !cur.implemented){
+  if (!cur || !cur.implemented || cur.unsupported21){
     curMode = '';
     for (var i = 0; i < MODES.length; i++){
-      if (MODES[i].implemented){ curMode = MODES[i].id; break; }
+      if (MODES[i].implemented && !MODES[i].unsupported21){ curMode = MODES[i].id; break; }
     }
   }
 
   MODES.forEach(function(m){
     var b = document.createElement('button');
     b.type = 'button';
-    b.className = 'so-mode' + (m.implemented ? '' : ' so-mode--off');
+    b.className = 'so-mode' + ((m.implemented && !m.unsupported21) ? '' : ' so-mode--off');
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', m.id === curMode ? 'true' : 'false');
     /* Постер: обложка приходит из /api/modes ссылкой на CDN Fandom, поверх —
@@ -5314,10 +5314,21 @@ function renderModes(){
       (m.image ? '<img class="so-mode__img" src="' + esc(m.image) + '" alt="" loading="lazy" decoding="async">' : '') +
       '<span class="so-mode__tag" aria-hidden="true">' + esc(String(m.alias || m.id).toUpperCase()) + '</span>' +
       '<span class="so-mode__n">' + esc(m.name) + '</span>' +
-      '<span class="so-mode__d">' + (m.levels ? m.levels.length : 0) + ' карт</span>';
+      '<span class="so-mode__d">' +
+        (m.unsupported21 ? 'не поддерживается в 2.1'
+                         : ((m.levels ? m.levels.length : 0) + ' карт')) + '</span>';
     var modeImg = b.querySelector('.so-mode__img');
     if (modeImg) modeImg.addEventListener('error', function(){ modeImg.remove(); });
     b.addEventListener('click', function(){
+      if (m.unsupported21){
+        var un = $('mode-note');
+        if (un){
+          un.textContent = 'режим «' + m.name + '» не поддерживается в версии 2.1 — ' +
+            'выбрать его можно только с 2.07';
+          un.hidden = false;
+        }
+        return;
+      }
       if (!m.implemented){
         var n = $('mode-note');
         if (n){ n.textContent = (m.alias || m.id) + ' not implemented'; n.hidden = false; }
@@ -10789,6 +10800,8 @@ function renderRooms(){
 
   list.forEach(function(r){
     var m = modeById(r.mode);
+    /* Режима нет в 2.1: комнату видно, но войти и скопировать команду нельзя. */
+    var no21 = !!(m && m.unsupported21);
     /* Потолок у каждой комнаты свой: «1 на 1» — два места, «2 на 2» — четыре.
        Глобальные 16 здесь врали бы и красили 2/2 как «есть места». */
     var cap = r.maxPlayers || MAX_PLAYERS;
@@ -10805,6 +10818,7 @@ function renderRooms(){
     else if (r.state === 'finished') badge += '<span class="so-badge so-badge--full">конец</span>';
     else badge += '<span class="so-badge so-badge--wait">ожидание</span>';
     if (full) badge += '<span class="so-badge so-badge--full">заполнена</span>';
+    if (no21) badge += '<span class="so-badge so-badge--full">недоступно в 2.1</span>';
 
     var titleHtml = '<a class="so-room__open" href="#/room/' + r.n + '">' +
       (r.name
@@ -10845,8 +10859,10 @@ function renderRooms(){
           r.players + ' / ' + cap + '</span>' +
         '<span class="so-room__act">' +
           '<button class="so-btn so-btn--sm so-btn--acc so-join-btn"' +
-            (full || r.state === 'finished' ? ' disabled' : '') + '>' +
-            '<span>' + (full ? 'мест нет' : r.state === 'finished' ? 'закрыта' : 'ВОЙТИ') + '</span></button>' +
+            (full || r.state === 'finished' || no21 ? ' disabled' : '') + '>' +
+            '<span>' + (no21 ? 'недоступно в 2.1'
+                             : full ? 'мест нет'
+                                    : r.state === 'finished' ? 'закрыта' : 'ВОЙТИ') + '</span></button>' +
           /* «Завершить игру» — только у своей комнаты: чужую катку закрывать нельзя. */
           (r.isMine
             ? '<button class="so-btn so-btn--sm so-btn--ghost md-end-btn"' +
@@ -10860,7 +10876,7 @@ function renderRooms(){
     if (roomImgEl) roomImgEl.addEventListener('error', function(){ roomImgEl.remove(); });
 
     var joinBtn = li.querySelector('.so-join-btn');
-    if (joinBtn && !full && r.state !== 'finished'){
+    if (joinBtn && !full && r.state !== 'finished' && !no21){
       joinBtn.addEventListener('click', function(){ showJoinModal(r); });
     }
 
@@ -10877,6 +10893,15 @@ function renderRooms(){
 /* Раньше кнопка перекидывала на вкладку «Создать» и копировала команду из
    карточки результата. Теперь список остаётся на месте, а команда видна в окне. */
 function showJoinModal(r){
+  var mj = modeById(r && r.mode);
+  if (mj && mj.unsupported21){
+    $('join-cmd').value = '';
+    $('join-copy-state').textContent =
+      'Режим «' + mj.name + '» не поддерживается в версии 2.1 — ' +
+      'в такую комнату можно войти только с клиентом 2.07.';
+    $('join-dialog').hidden = false;
+    return;
+  }
   var cmd = (r && r.cmd) ? r.cmd : joinCmd(r);
   $('join-cmd').value = cmd;
   $('join-copy-state').textContent = 'Команда скопирована. Вставь её в чат лобби.';

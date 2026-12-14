@@ -626,6 +626,25 @@ public sealed class DebugConfig
 }
 
 /// <summary>
+/// Версии клиента, которые пускает лобби. Встроенная 2.07 (<c>LobbyAuth.GameVersion</c>)
+/// принята всегда и этим блоком не отключается — 2.06 и всё остальное по-прежнему закрыто.
+/// </summary>
+public sealed class LanConfig
+{
+    /// <summary>
+    /// Доп. версии строками: сервер сам считает MD5 так же, как клиент
+    /// (uppercase hex, 32 символа). Пусто — принимается только встроенная 2.07.
+    /// </summary>
+    public List<string> AcceptedVersions { get; set; } = new();
+
+    /// <summary>
+    /// Доп. версии готовым хешем (32 hex-символа, регистр и пробелы нормализуются).
+    /// Нужен, когда строка версии неизвестна. Кривой хеш игнорируется с предупреждением.
+    /// </summary>
+    public List<string> AcceptedVersionHashes { get; set; } = new();
+}
+
+/// <summary>
 /// Корневой конфиг сервера: <c>config.json</c> рядом с бинарником.
 /// Нет файла — создаётся шаблон, работа продолжается на дефолтах.
 /// </summary>
@@ -638,6 +657,9 @@ public sealed class ServerConfig
 
     /// <summary>Лобби: приветствие, лимит игроков.</summary>
     public ServerSectionConfig Server { get; set; } = new();
+
+    /// <summary>Принятые версии клиента (2.07 встроена и не отключается).</summary>
+    public LanConfig Lan { get; set; } = new();
 
     /// <summary>Сеть: адрес прослушивания, VPN-адаптеры.</summary>
     public NetworkConfig Network { get; set; } = new();
@@ -835,6 +857,9 @@ public sealed class ServerConfig
         Launch ??= new LaunchConfig();
         Launch.Args ??= new List<string>();
         Server ??= new ServerSectionConfig();
+        Lan ??= new LanConfig();
+        Lan.AcceptedVersions ??= new List<string>();
+        Lan.AcceptedVersionHashes ??= new List<string>();
         Network ??= new NetworkConfig();
         PublicAccess ??= new PublicAccessConfig();
         Admin ??= new AdminConfig();
@@ -1555,6 +1580,18 @@ public sealed class ServerConfig
 
     // Порт лобби. Меняй, только если понимаешь, что делаешь.
     "lobbyPort": 7778
+  },
+
+  // ===== ВЕРСИИ КЛИЕНТА =====
+  // Лобби всегда принимает встроенную 2.07 (отключить нельзя) плюс всё, что ниже.
+  // Строка версии хешируется так же, как на клиенте: MD5 → uppercase hex.
+  // Сырой хеш нужен, когда строку версии не знаем.
+  "lan": {
+    // Например: [ "2.1" ] — пустит клиент, который присылает MD5("2.1").
+    "acceptedVersions": [],
+
+    // 32 hex-символа. Регистр и пробелы нормализуются, мусор пропускается с warning.
+    "acceptedVersionHashes": []
   },
 
   // ===== НИКИ =====

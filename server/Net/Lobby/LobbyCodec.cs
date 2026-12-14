@@ -35,12 +35,63 @@ public static class LobbyAuth
     /// Runtime LAN version string (APK 2.07 OBT F1).
     /// eth.cctor still seeds cnuv from literal cnus="1.0.0", but NetcodeSupport.Init
     /// overwrites cnuv via eth.bjqn(cui.balw()) → Build version "2.07".
-    /// Only this exact version is accepted; 2.06 is intentionally unsupported.
+    /// 2.07 принята всегда; 2.06 намеренно не поддерживается. Доп. версии (например 2.1)
+    /// добавляются только через <c>config.json</c> → <c>lan.acceptedVersions</c> /
+    /// <c>lan.acceptedVersionHashes</c> и проверяются <see cref="IsAcceptedVersionHash"/>.
     /// </summary>
     public const string GameVersion = "2.07";
 
     /// <summary>Wire MD5 hex (ese.bjmy uses uppercase X2).</summary>
     public static readonly string VersionHash = Md5Hex(GameVersion); // 7F8A3CB21BF6C31961C634036D0CFAB6
+
+    /// <summary>
+    /// Исходящий хеш версии для пробы (<c>--client</c>). <c>null</c> = встроенная 2.07.
+    /// Серверные гейты это поле не читают: они сравнивают входящий хеш с
+    /// <see cref="IsAcceptedVersionHash"/>, так что 2.07-путь не меняется.
+    /// </summary>
+    public static string? OutgoingVersionHashOverride { get; set; }
+
+    /// <summary>Действующий исходящий хеш версии (используется только пробой).</summary>
+    public static string OutgoingVersionHash => OutgoingVersionHashOverride ?? VersionHash;
+
+    /// <summary>Хеш версии, снятый с живого клиента StandChillow 2.1 (Alpha 2).</summary>
+    public const string Client21VersionHash = "CFB79534874676F3389BF74ABBE2E80E";
+
+    /// <summary>Пир вошёл с хешем живого клиента 2.1 — для него действуют 2.1-правила лобби.</summary>
+    public static bool IsClient21(string? wireHash) =>
+        string.Equals(wireHash, Client21VersionHash, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Действующий набор принятых версий: 2.07 + конфиг.</summary>
+    private static volatile ClientVersionAcceptance _accepted = ClientVersionAcceptance.BuiltinOnly;
+
+    /// <summary>Текущий набор принятых версий (только чтение).</summary>
+    public static ClientVersionAcceptance AcceptedVersions => _accepted;
+
+    /// <summary>
+    /// Заменяет действующий набор версий. Вызывается на старте и при <c>config reload</c>
+    /// из <c>GameNetHost.ApplyRuntimeConfig</c>. 2.07 остаётся принятой всегда.
+    /// </summary>
+    public static void ConfigureAcceptedVersions(
+        IEnumerable<string>? versions,
+        IEnumerable<string>? hashes,
+        Action<string>? warn = null)
+    {
+        var configured = ClientVersionAcceptance.Create(
+            versions,
+            hashes,
+            warn ?? (message => Console.WriteLine($"[version] предупреждение: {message}")));
+        _accepted = configured;
+        Console.WriteLine($"[version] принятые версии клиента: {configured.Describe()}");
+    }
+
+    /// <summary>
+    /// Единый гейт версии для всех входов в лобби (обычный и теневой).
+    /// true — хеш встроенный 2.07 или добавлен конфигом.
+    /// </summary>
+    public static bool IsAcceptedVersionHash(string? wire) => _accepted.IsAccepted(wire);
+
+    /// <summary>Чем принят хеш (<see cref="ClientVersionMatch.None"/> — отказ).</summary>
+    public static ClientVersionMatch MatchVersion(string? wire) => _accepted.Match(wire);
 
     /// <summary>
     /// Exact auth hash from a live 2.07 OBT F1 JoinLobbyRequest. The source key
@@ -96,11 +147,14 @@ public static class LobbyCodec
     public static string ParseChatRequest(LobbyReader r) => r.ReadString();
 
     /// <summary>Build OpJoinLobbyRequest from known auth/profile (never from captured bytes).</summary>
-    public static byte[] BuildJoinRequest(string profileName, byte[]? avatar = null)
+    public static byte[] BuildJoinRequest(
+        string profileName,
+        byte[]? avatar = null,
+        IReadOnlyList<(string Key, LobbyVariant Value)>? props = null)
     {
         var w = new LobbyWriter();
         w.WriteByte((byte)LobbyOpcode.OpJoinLobbyRequest);
-        w.WriteString(LobbyAuth.VersionHash);
+        w.WriteString(LobbyAuth.OutgoingVersionHash);
         w.WriteString(LobbyAuth.AuthHash);
         w.WriteString(profileName);
         if (avatar is { Length: > 0 })
@@ -113,7 +167,10 @@ public static class LobbyCodec
         {
             w.WriteByte(0);
         }
-        w.WriteBareEmptyProps();
+        if (props is { Count: > 0 })
+            w.WriteBareProps(props);
+        else
+            w.WriteBareEmptyProps();
         return w.ToArray();
     }
 

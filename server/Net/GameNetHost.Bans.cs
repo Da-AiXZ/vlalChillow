@@ -572,6 +572,23 @@ public sealed partial class GameNetHost
     }
 
     /// <summary>
+    /// Все, кто физически в лобби, но в росписи не значится: теневой бан, «привяжи
+    /// Telegram», отказ ника. Слушать их нельзя, а видеть сообщения сервера — обязательно:
+    /// иначе бан и привязка выглядят как молчание сервера.
+    /// </summary>
+    private List<NetPeer> HiddenPeers()
+    {
+        var peers = new List<NetPeer>();
+        lock (_shadowGate)
+            peers.AddRange(_shadowPeers.Keys);
+        lock (_unlinkedGate)
+            peers.AddRange(_unlinkedPeers.Keys);
+        lock (_nickRejectGate)
+            peers.AddRange(_nickRejectedPeers.Keys);
+        return peers;
+    }
+
+    /// <summary>
     /// Забаненный заходит в лобби: успешный JoinResponse с росписью из одного Server,
     /// затем строки уведомления от Server — только ему.
     /// </summary>
