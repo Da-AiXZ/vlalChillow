@@ -187,6 +187,7 @@ public sealed partial class GameNetHost : IDisposable
             ForgetNickReject(peer);
             ForgetPendingAdmin(peer);
             ForgetUnlinked(peer);
+            _chatGate.Forget(peer);
             var left = _session.OnPeerDisconnected(peer, out var name);
             if (name is not null && left is not null)
             {
@@ -604,6 +605,9 @@ public sealed partial class GameNetHost : IDisposable
                 catch (Exception ex) { Console.WriteLine($"[lobby] deferred error: {ex.Message}"); }
             }
 
+            try { FlushLobbyChatDue(); }
+            catch (Exception ex) { Console.WriteLine($"[chat] отложенная выдача: {ex.Message}"); }
+
             // Автостарт / старт по готовности. Держится на этом же потоке, потому что
             // ArmMatchStart шлёт лобби-пакеты, а слать их лучше из poll-потока.
             var now = DateTime.UtcNow;
@@ -649,6 +653,11 @@ public sealed partial class GameNetHost : IDisposable
         var opcode = (LobbyOpcode)r.ReadByte();
         if (Diag.LogVerbose)
             Console.WriteLine($"[lobby] from {peer.Address}:{peer.Port} op={opcode} ({(byte)opcode}) len={payload.Length}");
+
+        // Любой пакет после входа — признак, что лобби у клиента уже живёт: отдаём
+        // чат, который придержали на время загрузки экрана.
+        if (opcode != LobbyOpcode.OpJoinLobbyRequest)
+            NoteLobbyChatAlive(peer);
 
         switch (opcode)
         {
@@ -1334,49 +1343,80 @@ public sealed partial class GameNetHost : IDisposable
     /// </summary>
     private static readonly TimeSpan LobbyChatWarmup = TimeSpan.FromSeconds(1.2);
 
-    private readonly object _chatGate = new();
-    private readonly Dictionary<NetPeer, DateTime> _lobbyChatReadyAt = new();
-    private readonly Dictionary<NetPeer, List<byte[]>> _lobbyChatPending = new();
+    /// <summary>Обычный вход: выдаём накопленное чуть позже прогрева, как и раньше.</summary>
+    private static readonly TimeSpan LobbyChatFlushDelay = TimeSpan.FromSeconds(1.35);
 
-    /// <summary>Отмечает свежий вход в лобби и ставит отложенную выдачу накопленного.</summary>
-    private void BeginLobbyChatWarmup(NetPeer peer)
+    /// <summary>
+    /// Скрытые входы (ник, привязка Telegram, пароль админа, бан) на 2.1: чат там —
+    /// единственное, что человек видит, и терять его нельзя, даже если телефон грузит
+    /// лобби дольше обычного. 2.07 рисует экран раньше, ей хватает обычного срока.
+    /// </summary>
+    private static readonly TimeSpan LobbyChatShadowFallback21 = TimeSpan.FromSeconds(4);
+
+    private readonly LobbyChatGate<NetPeer> _chatGate = new();
+
+    /// <summary>Отмечает свежий вход в лобби: текст подождёт, пока клиент построит экран.</summary>
+    /// <param name="shadow">
+    /// Вход в скрытое лобби (ник, привязка, пароль, бан). Объяснение там — единственный
+    /// способ что-то сказать человеку, поэтому ждём дольше.
+    /// </param>
+    /// <param name="client21">Клиент 2.1 грузит лобби заметно дольше 2.07.</param>
+    private void BeginLobbyChatWarmup(NetPeer peer, bool shadow = false, bool client21 = false)
     {
-        lock (_chatGate)
-            _lobbyChatReadyAt[peer] = DateTime.UtcNow + LobbyChatWarmup;
-        Schedule((int)LobbyChatWarmup.TotalMilliseconds + 150, () => FlushLobbyChat(peer));
+        var fallback = shadow && client21 ? LobbyChatShadowFallback21 : LobbyChatFlushDelay;
+        _chatGate.Arm(peer, DateTime.UtcNow, LobbyChatWarmup, fallback);
     }
+
+    /// <summary>Скрытый вход: придержать объяснение, пока клиент грузит экран лобби.</summary>
+    private void BeginShadowChatWarmup(NetPeer peer, JoinLobbyRequest req) =>
+        BeginLobbyChatWarmup(peer, shadow: true, client21: LobbyAuth.IsClient21(req.VersionHash));
 
     /// <summary>Отдаёт всё, что накопилось за время загрузки клиента, в исходном порядке.</summary>
     private void FlushLobbyChat(NetPeer peer)
     {
-        List<byte[]>? pending;
-        lock (_chatGate)
-        {
-            _lobbyChatReadyAt.Remove(peer);
-            _lobbyChatPending.Remove(peer, out pending);
-        }
-        if (pending is null) return;
-        foreach (var bytes in pending)
+        foreach (var bytes in _chatGate.Take(peer))
             SendRaw(peer, bytes);
+    }
+
+    /// <summary>
+    /// Клиент подал признак жизни — значит лобби у него уже на экране: отдаём придержанный
+    /// текст, не дожидаясь аварийного таймера. Сам <c>JoinRequest</c> сигналом не считается:
+    /// он приходит до того, как экран готов.
+    /// </summary>
+    private void NoteLobbyChatAlive(NetPeer peer)
+    {
+        if (!_chatGate.IsArmed(peer)) return;
+        var frames = _chatGate.NoteAlive(peer, DateTime.UtcNow);
+        if (frames.Count == 0) return;
+        Console.WriteLine($"[chat] отложенный текст выдан после сигнала клиента ({frames.Count} стр.)");
+        foreach (var bytes in frames)
+            SendRaw(peer, bytes);
+    }
+
+    /// <summary>Страховка: отдаёт то, что прождало дольше аварийного таймера.</summary>
+    private void FlushLobbyChatDue()
+    {
+        if (_chatGate.ArmedCount == 0) return;
+        foreach (var peer in _chatGate.DueKeys(DateTime.UtcNow))
+        {
+            var pending = _chatGate.Take(peer);
+            if (pending.Count == 0) continue;
+            Console.WriteLine($"[chat] отложенный текст выдан по таймеру ({pending.Count} стр.)");
+            foreach (var bytes in pending)
+                SendRaw(peer, bytes);
+        }
     }
 
     private void Send(NetPeer peer, byte[] payload)
     {
         // Только чат: JoinResponse, op9 и прочий протокол уходят сразу, как и раньше.
-        if (payload.Length > 0 && payload[0] == (byte)LobbyOpcode.OpChatMessageEvent)
-        {
-            lock (_chatGate)
-            {
-                if (_lobbyChatReadyAt.TryGetValue(peer, out var readyAt)
-                    && DateTime.UtcNow < readyAt)
-                {
-                    if (!_lobbyChatPending.TryGetValue(peer, out var list))
-                        _lobbyChatPending[peer] = list = new List<byte[]>();
-                    list.Add(payload);
-                    return;
-                }
-            }
-        }
+        // Пока пир греется, текст копится в очереди и уходит пачкой, иначе на 2.1
+        // он теряется: клиент в это время ещё строит экран лобби.
+        if (payload.Length > 0
+            && payload[0] == (byte)LobbyOpcode.OpChatMessageEvent
+            && _chatGate.TryHold(peer, payload))
+            return;
+
         SendRaw(peer, payload);
     }
 

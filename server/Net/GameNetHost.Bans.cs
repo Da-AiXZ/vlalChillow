@@ -611,6 +611,10 @@ public sealed partial class GameNetHost
             return;
         }
 
+        // Объяснение в скрытом лобби — единственное, что человек увидит: придержим его,
+        // пока клиент (особенно 2.1) строит экран, иначе чат приходит в пустоту.
+        BeginShadowChatWarmup(peer, req);
+
         var nick = ServerConfig.NormalizeNick(req.Profile.Name);
         lock (_shadowGate)
             _shadowPeers[peer] = nick;

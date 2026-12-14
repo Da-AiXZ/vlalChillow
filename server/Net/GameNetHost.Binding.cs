@@ -188,6 +188,10 @@ public sealed partial class GameNetHost
             return false;
         }
 
+        // Объяснение в скрытом лобби — единственное, что человек увидит: придержим его,
+        // пока клиент (особенно 2.1) строит экран, иначе чат приходит в пустоту.
+        BeginShadowChatWarmup(peer, req);
+
         lock (_unlinkedGate)
             _unlinkedPeers[peer] = nick;
         return true;
