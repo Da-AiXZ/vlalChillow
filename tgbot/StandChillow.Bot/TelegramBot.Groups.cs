@@ -211,12 +211,14 @@ public sealed partial class TelegramBot
 
                 firstPoll = false;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 return;
             }
             catch (Exception ex)
             {
+                // Таймаут панели — это тоже OperationCanceledException: раньше он
+                // выключал анонсы насовсем и молча, до перезапуска бота.
                 Log($"анонсы: {ex.Message}");
             }
 
