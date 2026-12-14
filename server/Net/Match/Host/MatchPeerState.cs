@@ -43,6 +43,12 @@ internal sealed class MatchPeerState
     public string? RosterName { get; set; }
 
     /// <summary>
+    /// Пир вошёл клиентом 2.1 (узнаём по нику из лобби). Матч-канал — другой сокет,
+    /// поэтому версию держим на пире и переводим карту только в его кадры.
+    /// </summary>
+    public bool IsClient21 { get; set; }
+
+    /// <summary>
     /// After Found: wait for joiner early identity before host managers+C2.
     /// Gate: uid + from_lobby + (avatar | ping) — see MATCH_WORLD.md.
     /// </summary>

@@ -281,6 +281,10 @@ public sealed partial class GameMatchHost
             ? ""
             : NickPolicy.Canonical(req.Room);
 
+        // Версия этого конкретного клиента: 2.1 ищет карты путём каталога, 2.07 — именем.
+        // Ник берём из запроса — он же уходил в лобби; неизвестен → 2.07.
+        st.IsClient21 = Client21Registry.Is21(joinNick);
+
         // CreateOnly / JoinOrCreate may register under the password they send.
         // JoinOnly: ensure Dedik LAN room (Play may race slightly before EnsureLanRoom).
         if (req.Mode is JoinRoomMode.CreateOnly or JoinRoomMode.JoinOrCreate)
@@ -469,7 +473,7 @@ public sealed partial class GameMatchHost
                 // канонический 2.07-ид: иначе переведённое «Prison_2v2» прочитает
                 // следующий 2.07-клиент и тоже упадёт на «Failed to find level».
                 peerLevelId = levelId;
-                if (Client21Registry.Is21(st.RosterName ?? joinNick) && levelId is { Length: > 0 })
+                if (st.IsClient21 && levelId is { Length: > 0 })
                     peerLevelId = Lobby21.MatchLevelId(levelId);
                 MatchModeIds.ApplyRoomIdentity(room.ActorProps, modeId, levelId);
                 modeId = MatchModeIds.ToWire(modeId);

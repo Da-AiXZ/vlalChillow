@@ -511,6 +511,21 @@ public sealed partial class GameMatchHost
 
         if (roomProps.Count > 0)
         {
+            // Карта — в формате этого клиента. Комната хранит канонический 2.07-ид,
+            // поэтому 2.1-пиру подменяем C1 уже в готовом кадре: иначе его клиент
+            // падает на «Failed to find level» при инициализации сцены.
+            if (_peers.TryGetValue(peer, out var joinerState) && joinerState.IsClient21)
+            {
+                for (var i = 0; i < roomProps.Count; i++)
+                {
+                    if (roomProps[i].Key != MatchRoomPropKeys.C1) continue;
+                    if (roomProps[i].Value.Kind != LobbyVariantKind.String) continue;
+                    if (roomProps[i].Value.String is not { Length: > 0 } c1) continue;
+                    roomProps[i] = (roomProps[i].Key,
+                        LobbyVariant.FromString(Lobby21.MatchLevelId(c1)));
+                }
+            }
+
             // Prefer a single SetProperties bag for room (actor 0) — same path as match-flow TX.
             var pkt = MatchCodec.BuildSetProperties(NextServerTime(), actorNr: 0, roomProps);
             SendAndDump(peer, pkt);
