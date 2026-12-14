@@ -24,8 +24,26 @@ public sealed partial class TelegramBot
 {
     private static readonly TimeSpan ApprovalPollInterval = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// Свой срок на одну отправку. Библиотека ждёт ответ до общего таймаута клиента
+    /// (100 с), а через прокси мёртвое соединение может висеть и дольше: заявка
+    /// «приходит через пять минут» вместо секунд. 15 с хватает с запасом, и на
+    /// таймауте отправка повторяется на следующем круге.
+    /// </summary>
+    private static readonly TimeSpan ApprovalSendTimeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>Если цикл не просыпался дольше — пишем в лог: молчаливое зависание видно сразу.</summary>
+    private static readonly TimeSpan ApprovalStallWarn = TimeSpan.FromSeconds(60);
+
+    private DateTime _approvalLoopTickUtc = DateTime.UtcNow;
+    private DateTime _approvalStallLoggedUtc = DateTime.MinValue;
+    private long _noTgLoggedPlayerId;
+    private DateTime _noTgLoggedUtc = DateTime.MinValue;
+
     private async Task ApprovalLoopAsync(CancellationToken ct)
     {
+        _ = Task.Run(() => ApprovalWatchdogAsync(ct), ct);
+
         while (!ct.IsCancellationRequested)
         {
             try
@@ -40,7 +58,16 @@ public sealed partial class TelegramBot
                         : _store.FindByPlayer(item.PlayerId)?.TelegramId ?? 0;
                     if (tgId <= 0)
                     {
-                        Log($"заявка ID {item.PlayerId}: не знаю Telegram — отправлять некуда");
+                        // Первый круг после чистки заявок сыпал этой строкой каждые 2 с.
+                        // Пишем ту же мысль не чаще раза в минуту на игрока.
+                        var nowNoTg = DateTime.UtcNow;
+                        if (_noTgLoggedPlayerId != item.PlayerId
+                            || nowNoTg - _noTgLoggedUtc >= TimeSpan.FromMinutes(1))
+                        {
+                            _noTgLoggedPlayerId = item.PlayerId;
+                            _noTgLoggedUtc = nowNoTg;
+                            Log($"заявка ID {item.PlayerId}: не знаю Telegram — отправлять некуда");
+                        }
                         continue;
                     }
 
@@ -58,19 +85,44 @@ public sealed partial class TelegramBot
                         });
 
                         await _limiter.WaitAsync(tgId, false, ct);
+
+                        // Срок только на этот запрос: общий таймаут клиента трогать
+                        // нельзя, он же служит таймаутом long polling для GetUpdates.
+                        using var sendCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        sendCts.CancelAfter(ApprovalSendTimeout);
+
+                        Log($"заявка ID {item.PlayerId} {item.Ip}: отправляю");
                         await _bot.SendMessage(
                             tgId,
                             BuildApprovalText(item),
                             replyMarkup: keyboard,
-                            cancellationToken: ct);
+                            cancellationToken: sendCts.Token);
 
                         await _panel.MarkApprovalSentAsync(item.Token, ct);
-                        Log($"заявка на вход: ID {item.PlayerId} {item.Ip} — отправлена");
+                        var took = item.CreatedUtcMs > 0
+                            ? (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - item.CreatedUtcMs) / 1000.0
+                            : -1;
+                        Log(took >= 0
+                            ? $"заявка на вход: ID {item.PlayerId} {item.Ip} — отправлена " +
+                              $"за {took:0.0} с от создания"
+                            : $"заявка на вход: ID {item.PlayerId} {item.Ip} — отправлена");
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        // Свой срок вышел: соединение через прокси умерло молча.
+                        // Не отмечаем отправку — повторим на следующем круге.
+                        Log($"заявка ID {item.PlayerId}: Telegram не ответил за " +
+                            $"{ApprovalSendTimeout.TotalSeconds:0} с — повторю");
                     }
                     catch (ApiRequestException ex)
                     {
                         // Заблокировал бота или чат недоступен: не отмечаем, попробуем позже.
                         Log($"заявка ID {item.PlayerId}: не отправил ({ex.Message})");
+                    }
+                    catch (RequestException ex)
+                    {
+                        // Сеть/прокси: таймаут, обрыв TLS, Bad Gateway от прокси.
+                        Log($"заявка ID {item.PlayerId}: Telegram не принял ({ex.Message})");
                     }
                     catch (PanelApiException ex)
                     {
@@ -87,6 +139,8 @@ public sealed partial class TelegramBot
                 Log($"опрос заявок: {ex.Message}");
             }
 
+            _approvalLoopTickUtc = DateTime.UtcNow;
+
             try
             {
                 await Task.Delay(ApprovalPollInterval, ct);
@@ -95,6 +149,37 @@ public sealed partial class TelegramBot
             {
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// Сторож: если цикл заявок перестал просыпаться, это видно в логе без перезапуска.
+    /// </summary>
+    /// <remarks>
+    /// Заявка однажды просидела две-три минуты и ушла только после рестарта бота, причём
+    /// в логе не было ни отправки, ни ошибки. Молчаливое зависание дороже любой ошибки:
+    /// этот сторож превращает его в строку с длительностью.
+    /// </remarks>
+    private async Task ApprovalWatchdogAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            var nowWatch = DateTime.UtcNow;
+            var idle = nowWatch - _approvalLoopTickUtc;
+            if (idle < ApprovalStallWarn) continue;
+            if (nowWatch - _approvalStallLoggedUtc < ApprovalStallWarn) continue;
+
+            _approvalStallLoggedUtc = nowWatch;
+            Log($"цикл заявок молчит {(int)idle.TotalSeconds} с — застрял на запросе или отправке");
         }
     }
 

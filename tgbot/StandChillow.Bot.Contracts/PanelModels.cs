@@ -423,6 +423,8 @@ public sealed class PendingApprovalInfo
     [JsonRequired] public string Place { get; set; } = "";
     [JsonRequired] public string Created { get; set; } = "";
     [JsonRequired] public string Expires { get; set; } = "";
+    /// <summary>Когда заявка создана (мс UTC): по ней считаем, сколько шла отправка.</summary>
+    public long CreatedUtcMs { get; set; }
 }
 
 /// <summary>Ответ на «да/нет» по заявке.</summary>
