@@ -215,6 +215,28 @@ public sealed class PanelContractTests : IDisposable
         Assert.Equal("bad_response", error.Code);
     }
 
+    [Fact]
+    public async Task TgTakenCarriesOwnerNick()
+    {
+        using var client = new PanelClient(
+            new PanelClientOptions
+            {
+                BaseUrl = new Uri("http://bot.test/api/bot"),
+                BotKey = _keys.Current!,
+            },
+            new StatusHandler(
+                HttpStatusCode.Conflict,
+                "{\"code\":\"tg_taken\",\"message\":\"занято\",\"ownerNick\":\"chippa\"}"));
+
+        var error = await Assert.ThrowsAsync<PanelApiException>(
+            () => client.AuthenticateAsync("123456", 777_002, "@PACCBET_MOCKbl"));
+
+        // Без ника бот не может сказать человеку, к какому аккаунту привязан
+        // его Telegram, и тот ходит по кругу «бот → сайт → лобби».
+        Assert.Equal("tg_taken", error.Code);
+        Assert.Equal("chippa", error.OwnerNick);
+    }
+
     // ── вход и профиль ──────────────────────────────────────────────────────
 
     [Fact]
@@ -435,6 +457,28 @@ public sealed class PanelContractTests : IDisposable
 
             var response = _router.Route(context);
             return ToHttp(response);
+        }
+    }
+
+    private sealed class StatusHandler : HttpMessageHandler
+    {
+        private readonly HttpStatusCode _status;
+        private readonly string _json;
+
+        public StatusHandler(HttpStatusCode status, string json)
+        {
+            _status = status;
+            _json = json;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage(_status)
+            {
+                Content = new StringContent(_json, Encoding.UTF8, "application/json"),
+            };
+            return Task.FromResult(response);
         }
     }
 

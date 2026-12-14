@@ -125,6 +125,12 @@ public sealed partial class GameNetHost
         if (code is not null)
             SendServerChatTo(peer, $"код для сайта: {code} — живёт час и не меняется");
         SendServerChatTo(peer, "зайди на сайт, нажми «привязать» — откроется бот");
+        // Частая путаница: Telegram уже привязан к другому нику этого же человека.
+        // Без этой строки он ходит по кругу «сайт → бот → лобби» и не понимает почему.
+        SendServerChatTo(
+            peer,
+            "один ник — один Telegram: если твой Telegram уже привязан к другому нику, " +
+            "с этого ника не привяжется — заходи тем ником");
         SendServerChatTo(peer, "после привязки перезайди в игру");
         return true;
     }

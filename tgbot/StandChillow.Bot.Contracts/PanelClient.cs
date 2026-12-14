@@ -401,6 +401,7 @@ public sealed class PanelClient : IDisposable
         var status = (int)response.StatusCode;
         string? code = null;
         string? message = null;
+        string? ownerNick = null;
 
         if (bytes.Length > 0)
         {
@@ -411,6 +412,8 @@ public sealed class PanelClient : IDisposable
                     code = error.Code;
                 if (!string.IsNullOrWhiteSpace(error?.Message))
                     message = error.Message;
+                if (!string.IsNullOrWhiteSpace(error?.OwnerNick))
+                    ownerNick = error.OwnerNick;
             }
             catch (JsonException)
             {
@@ -429,7 +432,7 @@ public sealed class PanelClient : IDisposable
             ? "слишком много запросов — подожди немного"
             : $"сервер ответил {status}";
 
-        return new PanelApiException(status, code, message, retry);
+        return new PanelApiException(status, code, message, retry, ownerNick: ownerNick);
     }
 
     private static string? ReadSessionCookie(HttpResponseMessage response)

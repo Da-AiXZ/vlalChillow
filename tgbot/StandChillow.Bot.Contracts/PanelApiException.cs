@@ -21,12 +21,14 @@ public sealed class PanelApiException : Exception
         string code,
         string message,
         int retryAfterSec = 0,
-        Exception? inner = null)
+        Exception? inner = null,
+        string? ownerNick = null)
         : base(message, inner)
     {
         StatusCode = statusCode;
         Code = code;
         RetryAfterSec = retryAfterSec;
+        OwnerNick = ownerNick;
     }
 
     /// <summary>HTTP-статус ответа.</summary>
@@ -34,6 +36,12 @@ public sealed class PanelApiException : Exception
 
     /// <summary>Машинный код панели.</summary>
     public string Code { get; }
+
+    /// <summary>
+    /// Ник аккаунта, к которому уже привязан Telegram (только у <c>tg_taken</c>).
+    /// Пусто — сервер не сказал, покажем общий текст.
+    /// </summary>
+    public string? OwnerNick { get; }
 
     /// <summary>Сколько секунд ждать до повтора (0 — сервер не сказал).</summary>
     public int RetryAfterSec { get; }

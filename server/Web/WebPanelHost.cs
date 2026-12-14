@@ -225,6 +225,8 @@ public sealed class WebPanelHost : IDisposable
                 // Привязка Telegram: без неё комнату не создать и в игру не попасть.
                 // Тестовая фича test.noTelegramBinding снимает это и на сайте.
                 TgLinks = _tgLinks,
+                // Ник владельца Telegram — для понятного отказа «уже привязан к …».
+                AccountNickById = id => _host?.Accounts?.FindById(id)?.Nick,
                 LoginGuard = _loginGuard,
                 SiteSettings = _siteSettings,
                 TestNoTelegramBinding = () =>
