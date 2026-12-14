@@ -28,6 +28,13 @@ public sealed class ConnectedPlayer
     /// присылает и подделать не может. Основа админских прав и ответа /whoami.
     /// </summary>
     public int PublicId { get; set; }
+
+    /// <summary>
+    /// Пир вошёл в лобби клиентом 2.1 (хеш версии пришёл на этом же сокете).
+    /// По нему режем только то, чего в 2.1 нет: /join в режимы «Эскалация» и
+    /// «Союзники: Альтернатива». Ник и адрес не участвуют.
+    /// </summary>
+    public bool IsClient21 { get; set; }
 }
 
 /// <summary>
@@ -294,6 +301,10 @@ public sealed class LobbySession
                 player.Status = PlayerLobbyStatus.Lobby;
                 player.Joined = true;
             }
+
+            // Версия клиента — на этом же сокете, откуда потом приходит /join.
+            // Реконнект перезаписывает флаг честно: та же запись, новый хеш.
+            player.IsClient21 = LobbyAuth.IsClient21(req.VersionHash);
 
             // Приватная роспись: только Server(0) + сам клиент (selfMemberId=1).
             // Полный состав остаётся в состоянии сессии — его видят дашборд, сайт,

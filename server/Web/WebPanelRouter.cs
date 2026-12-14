@@ -463,6 +463,9 @@ public sealed partial class WebPanelRouter
                 // Хост уводит в бой только часть каталога: страница приглушает
                 // остальные и не даёт их выбрать (см. GameModeCatalog.IsImplemented).
                 writer.WriteBoolean("implemented", GameModeCatalog.IsImplemented(mode.GameModeId));
+                // Режимы «Эскалация» и «Союзники: Альтернатива» есть только в 2.07:
+                // страница помечает комнаты с ними и не даёт скопировать команду входа.
+                writer.WriteBoolean("unsupported21", Lobby21.IsModeUnsupported21(mode.GameModeId));
 
                 // Обложка режима: через серверный кэш, а не hotlink из браузера.
                 var modeImage = ModeArtCatalog.ForMode(mode.GameModeId);

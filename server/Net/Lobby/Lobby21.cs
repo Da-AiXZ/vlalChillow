@@ -106,6 +106,22 @@ public static class Lobby21
         return path.StartsWith("map/", StringComparison.Ordinal) ? path["map/".Length..] : path;
     }
 
+    /// <summary>
+    /// Режимы, которых нет в самом клиенте 2.1: для них там нет карт и логики.
+    /// Список читают только 2.1-гейты — команда /join в лобби и флаг в /api/modes
+    /// для сайта. Провод 2.07 этими методами не пользуется.
+    /// </summary>
+    private static readonly HashSet<string> UnsupportedModes21 =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Escalation",   // /join esc
+            "Ranked2v2Alt", // /join 2v2alt
+        };
+
+    /// <summary>Режим недоступен в 2.1 — его нет в этой версии игры.</summary>
+    public static bool IsModeUnsupported21(string? modeId) =>
+        modeId is { Length: > 0 } && UnsupportedModes21.Contains(modeId);
+
     public static IReadOnlyList<string> LevelsTo21(IEnumerable<string> levels) =>
         levels.Select(LevelTo21).ToList();
 }
