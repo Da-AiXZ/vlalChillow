@@ -185,8 +185,9 @@ internal static class MatchReconnect
         newState.Room = room;
         newState.ActorNr = actorNr;
         newState.RosterName = rosterName;
-        newState.PendingReconnectTeam =
-            remembered is MatchTeam.Tr or MatchTeam.Ct ? remembered : null;
+        // Возврат в катку не ставит команду автоматически: сторону человек выбирает сам,
+        // даже если до обрыва играл за Т или КТ (см. HandshakeJoin).
+        newState.PendingReconnectTeam = null;
         // Identity batch от вернувшегося клиента не приходит — INIT не ждём.
         newState.ReconnectIdentityTrusted = true;
         // The actor kept its props through the takeover: the returning client must not

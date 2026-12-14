@@ -33,6 +33,15 @@ public sealed class Lobby21ModesTests
     }
 
     [Theory]
+    [InlineData("Senator", false, "[2.07] Senator")]
+    [InlineData("влал", true, "[2.1] влал")]
+    [InlineData("Nick With Space", true, "[2.1] Nick With Space")]
+    public void VersionTag_IsAddedInFrontOfNick(string nick, bool is21, string expected)
+    {
+        Assert.Equal(expected, Lobby21.WithVersionTag(nick, is21));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]

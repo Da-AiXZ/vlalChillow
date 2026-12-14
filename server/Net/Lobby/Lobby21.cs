@@ -118,6 +118,13 @@ public static class Lobby21
             "Ranked2v2Alt", // /join 2v2alt
         };
 
+    /// <summary>
+    /// Ник с префиксом версии — только для показа игрокам в катке: <c>[2.07] Senator</c>,
+    /// <c>[2.1] влал</c>. В базах, бане, реконнекте и id остаётся чистый ник.
+    /// </summary>
+    public static string WithVersionTag(string nick, bool is21) =>
+        $"[{(is21 ? "2.1" : "2.07")}] {nick}";
+
     /// <summary>Режим недоступен в 2.1 — его нет в этой версии игры.</summary>
     public static bool IsModeUnsupported21(string? modeId) =>
         modeId is { Length: > 0 } && UnsupportedModes21.Contains(modeId);

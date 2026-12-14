@@ -400,7 +400,9 @@ public sealed partial class GameMatchHost
                             && ReferenceEquals(memory.Room, room)
                             && memory.HasFightingTeam)
                         {
-                            st.PendingReconnectTeam = memory.Team;
+                            // Команду НЕ восстанавливаем: человек сам выбирает сторону,
+                            // когда вернулся. Счёт/деньги переносим, а не сторону.
+                            st.PendingReconnectTeam = null;
                             st.MatchStatsCarried = true;
                             restoredStats = memory.RestoreInto(room, nr);
                         }
@@ -496,7 +498,9 @@ public sealed partial class GameMatchHost
                 Actors = actorsSnap.Select(a => new MatchGapActor
                 {
                     ActorNr = a.Nr,
-                    Name = a.Name,
+                    // Только отображение: в комнате и в справочнике ник остаётся чистым,
+                    // иначе поедут id, баны и склейка аккаунтов.
+                    Name = Lobby21.WithVersionTag(a.Name, Client21Registry.Is21(a.Name)),
                     UserId = a.UserId,
                     Props = null,
                     Flag = false,

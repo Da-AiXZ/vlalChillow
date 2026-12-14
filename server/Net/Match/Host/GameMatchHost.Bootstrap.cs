@@ -22,7 +22,8 @@ public sealed partial class GameMatchHost
             new MatchGapActor
             {
                 ActorNr = joinerActorNr,
-                Name = joinerName,
+                // Префикс версии — только в кадре для игроков (в логах и id чистый ник).
+                Name = Lobby21.WithVersionTag(joinerName, Client21Registry.Is21(joinerName)),
                 UserId = joinerState?.UserId ?? "",
                 Props = null,
                 Flag = false,
