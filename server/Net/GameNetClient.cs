@@ -180,7 +180,12 @@ public sealed class GameNetClient : IDisposable
         var (avatar, props) =
             Lobby21.ProbeProfile(LobbyAuth.IsClient21(LobbyAuth.OutgoingVersionHash));
         var payload = LobbyCodec.BuildJoinRequest(_profileName, avatar, props);
-        peer.Send(payload, DeliveryMethod.ReliableSequenced);
+        // С аватаром пакет ~17 КБ: ReliableSequenced не фрагментирует и такой кадр
+        // просто не уходит. Телефон шлёт свой профиль фрагментируемой доставкой —
+        // маленький 2.07-пакет остаётся как раньше.
+        peer.Send(payload, payload.Length > 1000
+            ? DeliveryMethod.ReliableOrdered
+            : DeliveryMethod.ReliableSequenced);
         Console.WriteLine(
             $"[client-lobby] TX OpJoinLobbyRequest name='{_profileName}' " +
             $"avatar={avatar?.Length ?? 0}B props={props?.Count ?? 0} " +
