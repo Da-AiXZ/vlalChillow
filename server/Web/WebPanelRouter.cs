@@ -697,7 +697,8 @@ public sealed partial class WebPanelRouter
             _ => (400, "bad_request", "не получилось"),
         };
 
-    private static WebResponse ApiError(int status, string code, string message)
+    private static WebResponse ApiError(
+        int status, string code, string message, string? ownerNick = null)
     {
         // Тот же писатель, что и у остальных ответов: иначе «аккаунт забанен» уедет
         // на страницу как \u0430\u043A… и человек увидит кракозябры вместо текста.
@@ -707,6 +708,10 @@ public sealed partial class WebPanelRouter
             writer.WriteStartObject();
             writer.WriteString("code", code);
             writer.WriteString("message", message);
+            // К какому аккаунту уже привязан Telegram: и сайту, и боту нужно имя,
+            // иначе человек видит бесполезное «занято».
+            if (!string.IsNullOrWhiteSpace(ownerNick))
+                writer.WriteString("ownerNick", ownerNick);
             writer.WriteEndObject();
         }
 
@@ -769,6 +774,13 @@ public sealed class WebPanelRouterOptions
     /// сервер без бота) и игра работает как раньше.
     /// </summary>
     public TgLinks? TgLinks { get; init; }
+
+    /// <summary>
+    /// Ник аккаунта по ID. Нужен, чтобы объяснить человеку, к какому нику уже
+    /// привязан его Telegram: «занято» без ника ничего не говорит.
+    /// <c>null</c> — покажем общий текст.
+    /// </summary>
+    public Func<int, string?>? AccountNickById { get; init; }
 
     /// <summary>
     /// Доверенные IP и заявки на подтверждение. <c>null</c> — проверка нового адреса

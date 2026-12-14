@@ -125,7 +125,8 @@ public sealed class SiteSessionTests
         Func<int, bool>? isBanned = null,
         Func<int, byte[]?>? avatar = null,
         TgLinks? tgLinks = null,
-        Func<long, bool>? isTelegramBanned = null)
+        Func<long, bool>? isTelegramBanned = null,
+        Func<int, string?>? accountNick = null)
     {
         var sessions = new SiteSessions();
         var codes = new SiteLoginCodes();
@@ -143,6 +144,7 @@ public sealed class SiteSessionTests
                 AvatarById = avatar,
                 TgLinks = tgLinks,
                 IsTelegramBanned = isTelegramBanned,
+                AccountNickById = accountNick,
             });
 
         return (router, sessions, codes);
@@ -242,8 +244,50 @@ public sealed class SiteSessionTests
 
             Assert.Equal(409, response.Status);
             Assert.Contains("tg_taken", Body(response));
+            // Ник владельца неизвестен — остаётся прежний общий текст, без выдумок.
+            Assert.Contains("к другому аккаунту", Body(response));
             Assert.Equal(0, sessions.Count);
             Assert.Equal(4242, links.PlayerOf(777_001));
+            Assert.False(links.IsLinked(5555));
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { /* тестовый мусор */ }
+        }
+    }
+
+    [Fact]
+    public void Auth_TgTakenNamesTheOwningAccount()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(), "tg-auth-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            // Telegram уже занят другим ником того же человека: chippa ↔ prince/tgk woly039.
+            var links = new TgLinks(path);
+            Assert.True(links.TryBind(4242, 777_002, "@PACCBET_MOCKbl", out var bindError),
+                bindError);
+
+            var (router, sessions, codes) = NewAuthRouter(
+                tgLinks: links,
+                accountNick: id => id == 4242 ? "chippa" : null);
+            var code = codes.Issue(5555, "tgk woly039", DateTime.UtcNow)!;
+
+            var response = router.Route(Post(
+                "/api/auth",
+                $"{{\"code\":\"{code}\",\"tgId\":777002,\"tgName\":\"@PACCBET_MOCKbl\"}}"));
+
+            var body = Body(response);
+            Assert.Equal(409, response.Status);
+            Assert.Contains("tg_taken", body);
+            // Человек должен увидеть, к какому нику привязан его Telegram.
+            Assert.Contains("«chippa»", body);
+            Assert.Contains("Заходи в игру тем ником", body);
+            // Отвязки нет и не будет: привязка намертво, текст не должен её обещать.
+            Assert.DoesNotContain("отвяз", body);
+            Assert.Contains("привязку не отменить", body);
+            Assert.Contains("\"ownerNick\":\"chippa\"", body);
+            Assert.Equal(0, sessions.Count);
             Assert.False(links.IsLinked(5555));
         }
         finally

@@ -101,14 +101,23 @@ public sealed partial class WebPanelRouter
             _options.Sessions.Drop(session.Token);
             Console.WriteLine(
                 $"[tg] привязка отклонена: ID {entry.PlayerId} ← Telegram {parsed.TgId} ({bindError})");
+            // Кто занял Telegram: у человека часто два ника, и он не понимает, что
+            // сам привязал второй (жалоба: на сайте «привязан», в лобби просят код).
+            var ownerId = bindError == "tg_taken" ? tgLinks.PlayerOf(parsed.TgId.Value) : 0;
+            var ownerNick = ownerId > 0 ? _options.AccountNickById?.Invoke(ownerId) : null;
+
             return ApiError(409, bindError, bindError switch
             {
+                "tg_taken" when !string.IsNullOrWhiteSpace(ownerNick) =>
+                    $"этот Telegram уже привязан к аккаунту «{ownerNick}». Один Telegram — " +
+                    "один аккаунт: привязку не отменить. Заходи в игру тем ником; " +
+                    "второй ник к этому Telegram не привяжется.",
                 "tg_taken" =>
                     "этот Telegram уже привязан к другому аккаунту — один Telegram, один аккаунт",
                 "save_failed" =>
                     "не удалось сохранить привязку на сервере — попробуй позже",
                 _ => "к этому аккаунту уже привязан другой Telegram — привязку не меняем",
-            });
+            }, ownerNick);
         }
 
         Console.WriteLine(

@@ -450,4 +450,7 @@ public sealed class ErrorBody
 {
     [JsonRequired] public string Code { get; set; } = "";
     [JsonRequired] public string Message { get; set; } = "";
+
+    /// <summary>Ник аккаунта, к которому уже привязан Telegram (для <c>tg_taken</c>).</summary>
+    public string? OwnerNick { get; set; }
 }
