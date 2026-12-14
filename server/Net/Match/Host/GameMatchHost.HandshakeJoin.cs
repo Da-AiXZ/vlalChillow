@@ -450,6 +450,9 @@ public sealed partial class GameMatchHost
             byte roomC2;
             string modeId;
             string levelId;
+            // Ид карты для ответа ЭТОМУ пиру: 2.1 — путь каталога, 2.07 — имя как есть.
+            // В props комнаты всегда уходит канонический 2.07-ид (см. ниже).
+            string peerLevelId;
             lock (_roomGate)
             {
                 actorsSnap = room.Actors.ToList();
@@ -461,11 +464,13 @@ public sealed partial class GameMatchHost
                 levelId = ReadRoomLevelId(room) ?? _matchSelectedLevel;
                 // The client resolves the match by its wire id (duel → «RankedDuel»);
                 // an unknown id kills the 2.07 client right after this response.
-                // 2.1 ищет карту путём каталога (map/Sandstone_2v2) и падает на
-                // 2.07-имени «Sandstone 2x2». Перевод только для 2.1-пира; клиент,
-                // уже отдавший путь, не трогаем.
+                // 2.1 ищет карту путём каталога и падает на 2.07-имени «Prison 2x2».
+                // Перевод — только в ответ этому пиру. В общие props комнаты кладём
+                // канонический 2.07-ид: иначе переведённое «Prison_2v2» прочитает
+                // следующий 2.07-клиент и тоже упадёт на «Failed to find level».
+                peerLevelId = levelId;
                 if (Client21Registry.Is21(peer.Address?.ToString()) && levelId is { Length: > 0 })
-                    levelId = Lobby21.MatchLevelId(levelId);
+                    peerLevelId = Lobby21.MatchLevelId(levelId);
                 MatchModeIds.ApplyRoomIdentity(room.ActorProps, modeId, levelId);
                 modeId = MatchModeIds.ToWire(modeId);
             }
@@ -483,7 +488,7 @@ public sealed partial class GameMatchHost
                 RoomName = LanCreateRoomPasswordKey,
                 Open = true,
                 MaxActorsHint = maxHint,
-                RoomProps = MatchGapDefaults.BuildRoomProps(modeId, levelId, c2: roomC2),
+                RoomProps = MatchGapDefaults.BuildRoomProps(modeId, peerLevelId, c2: roomC2),
                 Actors = actorsSnap.Select(a => new MatchGapActor
                 {
                     ActorNr = a.Nr,
