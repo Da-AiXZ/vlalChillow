@@ -769,10 +769,14 @@ public sealed partial class GameNetHost : IDisposable
             return;
         }
 
-        // Версия клиента нужна матч-каналу: 2.1 ищет карту путём каталога, 2.07 — именем.
-        // Ключ — адрес пира, а не ник: 2.07-клиент с тем же ником обязан получать прежний
-        // провод, иначе он падает на «Failed to find level».
-        Client21Registry.Set(peer.Address?.ToString(), LobbyAuth.IsClient21(req.VersionHash));
+        // Версия клиента нужна матч-каналу (отдельный сокет): запоминаем по нику и
+        // перезаписываем на каждый вход, в обе стороны. Ник у каждого клиента свой,
+        // поэтому сто человек на сервере могут быть на разных версиях одновременно.
+        Client21Registry.Set(result.Player!.Name, LobbyAuth.IsClient21(req.VersionHash));
+
+        // Первую ~секунду пир ещё грузит лобби: текст, отправленный сразу, улетает
+        // в пустоту. Держим его в очереди и отдаём всё разом, когда пир готов.
+        BeginLobbyChatWarmup(peer);
 
         Console.WriteLine(
             $"[lobby] join OK → {result.Player!.Name} id={result.Player.ServerMemberId} " +
@@ -1297,7 +1301,59 @@ public sealed partial class GameNetHost : IDisposable
         });
     }
 
+    /// <summary>
+    /// Сколько пир должен прожить в лобби, прежде чем ему можно отправлять текст.
+    /// Клиент в это время ещё строит экран, и кадр чата просто теряется.
+    /// </summary>
+    private static readonly TimeSpan LobbyChatWarmup = TimeSpan.FromSeconds(1.2);
+
+    private readonly object _chatGate = new();
+    private readonly Dictionary<NetPeer, DateTime> _lobbyChatReadyAt = new();
+    private readonly Dictionary<NetPeer, List<byte[]>> _lobbyChatPending = new();
+
+    /// <summary>Отмечает свежий вход в лобби и ставит отложенную выдачу накопленного.</summary>
+    private void BeginLobbyChatWarmup(NetPeer peer)
+    {
+        lock (_chatGate)
+            _lobbyChatReadyAt[peer] = DateTime.UtcNow + LobbyChatWarmup;
+        Schedule((int)LobbyChatWarmup.TotalMilliseconds + 150, () => FlushLobbyChat(peer));
+    }
+
+    /// <summary>Отдаёт всё, что накопилось за время загрузки клиента, в исходном порядке.</summary>
+    private void FlushLobbyChat(NetPeer peer)
+    {
+        List<byte[]>? pending;
+        lock (_chatGate)
+        {
+            _lobbyChatReadyAt.Remove(peer);
+            _lobbyChatPending.Remove(peer, out pending);
+        }
+        if (pending is null) return;
+        foreach (var bytes in pending)
+            SendRaw(peer, bytes);
+    }
+
     private void Send(NetPeer peer, byte[] payload)
+    {
+        // Только чат: JoinResponse, op9 и прочий протокол уходят сразу, как и раньше.
+        if (payload.Length > 0 && payload[0] == (byte)LobbyOpcode.OpChatMessageEvent)
+        {
+            lock (_chatGate)
+            {
+                if (_lobbyChatReadyAt.TryGetValue(peer, out var readyAt)
+                    && DateTime.UtcNow < readyAt)
+                {
+                    if (!_lobbyChatPending.TryGetValue(peer, out var list))
+                        _lobbyChatPending[peer] = list = new List<byte[]>();
+                    list.Add(payload);
+                    return;
+                }
+            }
+        }
+        SendRaw(peer, payload);
+    }
+
+    private void SendRaw(NetPeer peer, byte[] payload)
     {
         // Lobby ops use gcv.Reliable. ReliableSequenced cannot fragment (>~1020B throws);
         // real phone JoinResponse is ~13KB with avatars → ReliableOrdered (same as match TX).

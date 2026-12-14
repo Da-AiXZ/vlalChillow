@@ -50,6 +50,7 @@ public sealed partial class GameNetHost
         var line = $"Ты {player.Name} · ID: {displayId}";
         if (code is not null)
             line += $" · код: {code}";
+        line += $" · версия {(player.IsClient21 ? "2.1" : "2.07")}";
         line += $" · {BuildOnlineSummary()}";
 
         SendServerChatTo(player.Peer, line);

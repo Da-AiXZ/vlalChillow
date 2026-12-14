@@ -469,7 +469,7 @@ public sealed partial class GameMatchHost
                 // канонический 2.07-ид: иначе переведённое «Prison_2v2» прочитает
                 // следующий 2.07-клиент и тоже упадёт на «Failed to find level».
                 peerLevelId = levelId;
-                if (Client21Registry.Is21(peer.Address?.ToString()) && levelId is { Length: > 0 })
+                if (Client21Registry.Is21(st.RosterName ?? joinNick) && levelId is { Length: > 0 })
                     peerLevelId = Lobby21.MatchLevelId(levelId);
                 MatchModeIds.ApplyRoomIdentity(room.ActorProps, modeId, levelId);
                 modeId = MatchModeIds.ToWire(modeId);
